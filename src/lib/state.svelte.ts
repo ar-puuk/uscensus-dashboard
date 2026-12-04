@@ -141,7 +141,7 @@ class AppState {
   #availRun = 0
   /** Sources switched off on the Year & sources step; their variables are skipped. */
   sourcesOff = $state<SourceId[]>([])
-  options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...loadPrefs().options })
+  options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', censusYear: 'census', ...loadPrefs().options })
   naming = $state<Naming>({ prefix: '', suffix: '', shpSafe: false, ...loadPrefs().naming })
   pendingRecipe: { idField?: string; keepFields?: string[] } | null = null
 
@@ -175,7 +175,7 @@ class AppState {
       $effect(() => {
         const defs = this.chosenRaw.filter(needsKey)
         const year = this.year
-        const options = { census: this.options.census, pep: false }
+        const options = { census: this.options.census, pep: false, censusYear: this.options.censusYear }
         const key = this.hasKey ? this.key.trim() : ''
         const geo = this.geo
         void this.releases
@@ -270,7 +270,7 @@ class AppState {
 
   /** A definition as this year's run reads it (an ACS version of a Decennial count outside census years). */
   forYear(d: VariableDef): VariableDef {
-    return defForYear(d, this.census, this.year, this.plan.acs) ?? d
+    return defForYear(d, this.census, this.year, this.plan.acs, this.options.censusYear) ?? d
   }
 
   /** The chosen definitions as this year's run reads them. */
@@ -458,7 +458,7 @@ class AppState {
    * Fill `avail` for the chosen Census variables: the release each uses in the year and the finest level the API has
    * values at, probed in a county (and tract) of the zones, or in Washington, DC before zones are loaded.
    */
-  async checkAvailability(defs: VariableDef[], year: number, options: Pick<RunOptions, 'census' | 'pep'>, key: string, geo: Geography | null) {
+  async checkAvailability(defs: VariableDef[], year: number, options: Pick<RunOptions, 'census' | 'pep' | 'censusYear'>, key: string, geo: Geography | null) {
     const runId = ++this.#availRun
     if (!key) {
       this.avail = {}
@@ -473,7 +473,7 @@ class AppState {
         if (r) at = { state: String(r.geoid).slice(0, 2), county: String(r.geoid).slice(2, 5), tract: String(r.geoid).slice(5, 11) }
       }
     }
-    const sigOf = (d: VariableDef) => JSON.stringify([year, options, at, d.dataset, d.table, d.columns, d.census ?? null, d.byCensus ?? null, d.acsYears ?? null, d.versions ?? null, d.acsInCensusYear ?? false, d.weight])
+    const sigOf = (d: VariableDef) => JSON.stringify([year, options, at, d.dataset, d.table, d.columns, d.census ?? null, d.byCensus ?? null, d.acsYears ?? null, d.versions ?? null, d.inCensusYear ?? null, d.weight])
     const next: Record<string, Availability | null> = {}
     for (const d of defs) if (this.#availDone.has(sigOf(d))) next[d.id] = this.#availDone.get(sigOf(d))!
     this.avail = next

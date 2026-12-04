@@ -75,8 +75,8 @@ defaults cover the time before the catalog answers.
 - **A variable has versions by source and year** (`src/lib/versions.ts`). Tables are added, split and renumbered over
   time, so a variable can name a table for each census and for each span of ACS releases: its own table is the first
   version and sets the output names; the others (`versions`) write the same columns, matched by position. A run reads,
-  for its year: the census's version in a census year (a variable can ask for ACS there instead,
-  `acsInCensusYear`, set in the builder when it has both kinds of version); else the ACS version whose range covers the year's release,
+  for its year: the census's version in a census year (unless ACS is chosen there: for every variable on Year &
+  sources, `RunOptions.censusYear`, or for one variable in the builder, `inCensusYear`, which wins); else the ACS version whose range covers the year's release,
   else the all-years ACS version; else the census's version (its counts as of the census); else nothing, and the
   variable is skipped with a note and flagged on the Variables step ("no 2015 version"). The catalog's forms
   (`byCensus` in the other census's codes, `acsYears` for the ACS version of a census count) are read as versions, so

@@ -140,7 +140,7 @@ check(saved && saved.dataset === 'acs5' && saved.versions?.length === 2, `saved 
 const byYear = await page.evaluate(async (key) => {
   const d = window.__app.mine.find((x) => x.columns[0]?.name === 'UNITS_TOT')
   const out = {}
-  const acsFirst = await window.__pipeline.run({ defs: [{ ...d, acsInCensusYear: true }], year: 2010, key, bbox: window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
+  const acsFirst = await window.__pipeline.run({ defs: [{ ...d, inCensusYear: 'acs' }], year: 2010, key, bbox: window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
   out.acsIn2010 = acsFirst.columns[0]?.dataset
   for (const year of [2010, 2011, 2024]) {
     const r = await window.__pipeline.run({ defs: [d], year, key, bbox: window.__s?.bbox ?? window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})

@@ -3,7 +3,7 @@
   import { app, fmtNum, sourceOf, type SourceId } from '../lib/state.svelte'
   import { KEY_SIGNUP, STATE_NAMES } from '../lib/census'
   import { NCES_YEARS, pointLayerYear, schoolYearFor, schoolYearLabel } from '../lib/nces'
-  import type { Allocation } from '../lib/types'
+  import type { Allocation, CensusYearSource } from '../lib/types'
 
   const years = $derived(app.years)
   const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
@@ -108,6 +108,12 @@
   const decDefs = $derived(chosen.filter((d) => d.dataset === 'dec'))
   const pepOn = $derived(app.options.pep && !!app.pepYear)
   const crossBlocks = $derived(!!plan.acsGeo && plan.acsGeo !== app.census)
+  const CENSUS_YEAR: { id: CensusYearSource; name: string; text: string; flow: string }[] = [
+    { id: 'census', name: 'Census counts', text: 'Exact block counts from the census itself (2010 SF1, 2020 DHC), summed to zones. No sampling error.', flow: 'census block → zone' },
+    { id: 'acs', name: 'ACS estimates', text: 'The ACS 5-year release ending that year, split to blocks as in any other year. Keeps a series on one source.', flow: 'ACS block group → block → zone' },
+  ]
+  /** Selected variables that set their own census-year source. */
+  const overrides = $derived(app.chosenRaw.filter((d) => d.inCensusYear).length)
   const chooseCensus = (c: number) => (app.options.census = c === app.defaultCensus ? 'last' : c)
   const varCount = (ds: typeof chosen) => new Set(ds.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v)))).size
   const reqs = (ds: typeof chosen) => nCounties * Math.max(1, Math.ceil(varCount(ds) / 48))
@@ -207,6 +213,25 @@
             </button>
           {/each}
         </div>
+      </section>
+
+      <section class="alloc">
+        <h2>In census years</h2>
+        <p class="sub">
+          In {rel.censuses.join(' and ')} the census counted people and homes in every block, and ACS also estimated the same year from its five-year sample.
+          Variables that have both (population, households, housing units, households by size, and any you give both versions) read one of them.
+          {#if rel.censuses.includes(app.year)}{app.year} is a census year, so this applies to this run.{:else}{app.year} is not a census year, so this does not change this run.{/if}
+        </p>
+        <div class="acards two" role="radiogroup" aria-label="Source in census years">
+          {#each CENSUS_YEAR as o}
+            <button type="button" role="radio" class="acard card" aria-checked={app.options.censusYear === o.id} class:on={app.options.censusYear === o.id} onclick={() => (app.options.censusYear = o.id)}>
+              <span class="at">{o.name}{#if o.id === 'census'}<span class="badge accent">Default</span>{/if}</span>
+              <span class="ad">{o.text}</span>
+              <span class="af mono">{o.flow}</span>
+            </button>
+          {/each}
+        </div>
+        <p class="fine">A variable can set its own choice in the builder{overrides ? `; ${overrides} selected ${overrides === 1 ? 'one does' : 'ones do'}` : ''}.</p>
       </section>
 
       <section class="alloc">

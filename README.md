@@ -16,7 +16,8 @@ no server to deploy, only static files.
    own catalog. Each source (ACS 5-year, Decennial 2010 or 2020, Population Estimates, NCES public and private schools,
    IPEDS) uses that year or its nearest earlier release. Blocks and Decennial counts come from the last census before
    the year (2010 for 2013–2019) unless you pick the other one; ACS releases up to 2019 are on 2010 block groups and
-   later ones on 2020 block groups, and blocks from the other census are placed in them by internal point. Tables the
+   later ones on 2020 block groups, and blocks from the other census are placed in them by internal point. In census
+   years, variables with both read the census counts by default, or ACS estimates if you choose (per variable too). Tables the
    API publishes only by tract or county (and every ACS table in 2010–2012) are read there and split the same way. Choose how ACS block-group
    estimates are split to zones: by block weights (population, households, housing units) or by area.
 3. **Variables.** Pick from a catalog grouped by topic (population and housing, household segments, employment,

@@ -329,6 +329,12 @@ const STORE = 'zds.myVariables'
 /** Definitions saved before Decennial data followed the census year said 'dec2020'; they use 2020 codes. */
 export function migrateDef(d: VariableDef): VariableDef {
   const old = (x: { dataset: string }) => x.dataset === 'dec2020'
+  // A census-year choice first saved as a flag.
+  const flag = (d as { acsInCensusYear?: boolean }).acsInCensusYear
+  if (flag != null) {
+    const { acsInCensusYear: _f, ...rest } = d as VariableDef & { acsInCensusYear?: boolean }
+    d = flag ? { ...rest, inCensusYear: 'acs' } : rest
+  }
   if (!old(d) && !(d.recipe && old(d.recipe))) return d
   return {
     ...d,

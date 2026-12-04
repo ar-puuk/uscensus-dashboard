@@ -3,7 +3,8 @@
  * each span of ACS releases (tables are added, split and renumbered over time). Every version writes the same output
  * columns, matched by position; the run picks the version for its target year:
  *
- * 1. in a census year, that census's version when there is one (unless the variable asks for ACS there);
+ * 1. in a census year, that census's version when there is one, unless ACS is asked for there (by the variable's
+ *    `inCensusYear`, else the run's `censusYear` setting);
  * 2. otherwise the ACS version for the year's release: one whose range covers it, else the all-years one;
  * 3. otherwise the version of the census the run uses (its counts, as of the census);
  * 4. otherwise none, and the variable is skipped that year.
@@ -11,7 +12,7 @@
  * The catalog's own forms (`byCensus` for the other census's codes, `acsYears` for the ACS version of a census
  * count) are read as versions too.
  */
-import type { VariableDef, Version } from './types'
+import type { CensusYearSource, VariableDef, Version } from './types'
 
 /** Output names by position: a version's columns take the variable's names. */
 function named(cols: Version['columns'], names: string[]): Version['columns'] {
@@ -43,10 +44,10 @@ export function versionsOf(d: VariableDef): Version[] {
 const covers = (v: Version, acs: number) => v.from != null && v.from <= acs && acs <= (v.to ?? Infinity)
 
 /** The version a run for `year` reads, with the census and ACS release it uses; null when there is none. */
-export function versionFor(d: VariableDef, census: number, year: number, acs: number | null): Version | null {
+export function versionFor(d: VariableDef, census: number, year: number, acs: number | null, censusYear: CensusYearSource = 'census'): Version | null {
   const vs = versionsOf(d)
   const dec = vs.find((v) => v.dataset === 'dec' && v.census === census)
-  if (year === census && dec && !d.acsInCensusYear) return dec
+  if (year === census && dec && (d.inCensusYear ?? censusYear) === 'census') return dec
   const a = acs ? (vs.find((v) => v.dataset === 'acs5' && covers(v, acs)) ?? vs.find((v) => v.dataset === 'acs5' && v.from == null)) : undefined
   return a ?? dec ?? null
 }

@@ -113,6 +113,14 @@ const h20 = await runWith({ allocation: 'block', moe: false, integerize: false, 
 check(h20.res.columns.every((c) => c.dataset === 'dec') && h20.res.vintages.dec === 2020, 'a census year (2020) uses exact 2020 DHC block counts')
 const pvH = await previewMatches('block', 'hh', 2020)
 check(pvH.n === 3 && pvH.maxDiff < 1e-6, `Decennial preview equals the run (max diff ${pvH.maxDiff})`)
+// With ACS chosen for census years, 2020 reads ACS 2020; a variable that sets the census for itself keeps it.
+const h20a = await page.evaluate(async (key) => {
+  const cat = window.__catalog.CATALOG
+  const defs = [cat.find((d) => d.id === 'pop'), { ...cat.find((d) => d.id === 'hh'), inCensusYear: 'census' }]
+  const res = await window.__pipeline.run({ defs, year: 2020, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', censusYear: 'acs' } }, () => {})
+  return Object.fromEntries(res.columns.map((c) => [c.name, c.dataset]))
+}, FAKE_KEY)
+check(h20a.TOTPOP === 'acs5' && h20a.HH === 'dec', `census-year setting: ACS for TOTPOP, the variable's own census choice for HH (${JSON.stringify(h20a)})`)
 
 // 5. A 2017 target: ACS 2013–2017 is on 2010 block groups. By default the 2010 census's blocks and SF1 counts are used;
 //    with the 2020 census chosen, 2020 blocks are placed in the 2010 block groups by internal point.

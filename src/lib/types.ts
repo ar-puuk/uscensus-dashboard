@@ -63,8 +63,8 @@ export interface VariableDef {
    * columns, matched by position. The run picks one per target year (see versions.ts).
    */
   versions?: Version[]
-  /** In a census year, read the ACS version instead of the census's (by default the census is used). */
-  acsInCensusYear?: boolean
+  /** Source in a census year for this variable; absent = the run's setting (`RunOptions.censusYear`). */
+  inCensusYear?: CensusYearSource
   custom?: boolean
   note?: string
 }
@@ -141,6 +141,9 @@ export interface ExtraLines {
 /** How block-group (ACS) estimates reach zones. */
 export type Allocation = 'block' | 'area'
 
+/** What a variable with both census and ACS versions reads in a census year. */
+export type CensusYearSource = 'census' | 'acs'
+
 export interface RunOptions {
   allocation: Allocation
   /** Write <name>_M margins of error for every ACS column. */
@@ -155,6 +158,8 @@ export interface RunOptions {
    * the target year.
    */
   census: 'last' | number
+  /** In census years, read census counts (default) or ACS estimates; a variable can override it. */
+  censusYear: CensusYearSource
 }
 
 export interface CountyRef {

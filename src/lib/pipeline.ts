@@ -373,9 +373,9 @@ async function buildShares(p: string, blockTbl: string, decTable: string, cols: 
  * A definition as a run for this year reads it: the version for the year (see versions.ts), or null when it has none
  * (built from one census only, and run with the other census's blocks).
  */
-export function defForYear(d: VariableDef, census: number, year: number, acs: number | null): VariableDef | null {
+export function defForYear(d: VariableDef, census: number, year: number, acs: number | null, censusYear: RunOptions['censusYear'] = 'census'): VariableDef | null {
   if (d.dataset !== 'acs5' && d.dataset !== 'dec') return d
-  const v = versionFor(d, census, year, acs)
+  const v = versionFor(d, census, year, acs, censusYear)
   return v ? asVersion(d, v) : null
 }
 
@@ -422,7 +422,7 @@ export interface Availability {
 export async function availability(
   d: VariableDef,
   year: number,
-  options: Pick<RunOptions, 'census' | 'pep'>,
+  options: Pick<RunOptions, 'census' | 'pep'> & Partial<Pick<RunOptions, 'censusYear'>>,
   key: string,
   at: { state: string; county: string; tract?: string },
 ): Promise<Availability | null> {
@@ -430,7 +430,7 @@ export async function availability(
   const plan = runPlan(rel, year, options)
   const census = plan.census
   if (d.dataset !== 'acs5' && d.dataset !== 'dec') return null
-  const r = defForYear(d, census, year, plan.acs)
+  const r = defForYear(d, census, year, plan.acs, options.censusYear)
   if (!r) return { source: `${census} census${plan.acs ? ` or ACS ${plan.acs}` : ''}`, level: null, coarse: false, flag: `no ${year} version`, detail: `${d.label}: ${noVersion(d, year, census, plan.acs)}` }
   const acs = r.dataset === 'acs5'
   if (acs && !plan.acs) return { source: 'ACS', level: null, coarse: false, flag: 'no ACS', detail: `No ACS 5-year release covers ${year}.` }
@@ -476,6 +476,8 @@ export interface PreviewInput {
   allocation: RunOptions['allocation']
   /** Census choice, as in the run options. */
   census?: RunOptions['census']
+  /** Census-year source, as in the run options. */
+  censusYear?: RunOptions['censusYear']
   /** Zones to show; by default the three most populous. */
   zids?: number[]
 }
@@ -496,7 +498,7 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
   const { key } = input
   const plan = runPlan(await loadReleases(), input.year, { census: input.census ?? 'last', pep: false })
   const census = plan.census
-  const def = defForYear(input.def, census, input.year, plan.acs)
+  const def = defForYear(input.def, census, input.year, plan.acs, input.censusYear)
   if (!def) throw new Error(`This table is from the ${input.def.census ?? 2020} census; the run uses ${census} blocks.`)
   const g = await prepareGeography(input.geoKey, input.bbox, { census })
   const bt = blocksTable(census)
@@ -607,7 +609,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const t0 = performance.now()
   const notes: string[] = []
   const { key } = input
-  const options: RunOptions = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...(input.options as Partial<RunOptions> | undefined) }
+  const options: RunOptions = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', censusYear: 'census', ...(input.options as Partial<RunOptions> | undefined) }
   const rel = await loadReleases()
   const plan = runPlan(rel, input.year, options)
   const census = plan.census
@@ -618,7 +620,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   // Each variable's version for this year: a census's table or an ACS release's (see versions.ts).
   const defs: VariableDef[] = []
   for (const d of input.defs) {
-    const r = defForYear(d, census, input.year, plan.acs)
+    const r = defForYear(d, census, input.year, plan.acs, options.censusYear)
     if (!r) {
       notes.push(`${d.label}: skipped; ${noVersion(d, input.year, census, plan.acs)}`)
       continue

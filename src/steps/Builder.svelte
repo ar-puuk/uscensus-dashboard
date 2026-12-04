@@ -7,7 +7,7 @@
   import { versionFor, versionKey, versionName, versionsOf, withVersions } from '../lib/versions'
   import { acsPath, decPath, groupVariables, listGroups, type CensusGroup } from '../lib/census'
   import { binValues, buildColumns, defaultRules, isComplete, parseTable, type ParsedTable } from '../lib/builder'
-  import type { BuilderRecipe, DimRule, ExtraLines, OutColumn, VariableDef, Version, Weight } from '../lib/types'
+  import type { BuilderRecipe, CensusYearSource, DimRule, ExtraLines, OutColumn, VariableDef, Version, Weight } from '../lib/types'
 
   type Ds = 'acs5' | 'dec'
   /** One version being edited: its source and years, and the table and lines it was last left with. */
@@ -30,7 +30,7 @@
       : [{ dataset: 'acs5', table: null, recipe: null, columns: [], weight: 'households' }],
   )
   // Open the version the current year reads.
-  const opened = editing && startVersions.length ? versionFor(editing, app.census, app.year, app.plan.acs) : null
+  const opened = editing && startVersions.length ? versionFor(editing, app.census, app.year, app.plan.acs, app.options.censusYear) : null
   let cur = $state(opened ? Math.max(0, startVersions.findIndex((v) => versionKey(v) === versionKey(opened))) : 0)
   const draft = $derived(drafts[cur])
   const dataset = $derived<Ds>(draft.dataset)
@@ -50,8 +50,8 @@
   let names = $state<Record<string, string>>({})
   let shares = $state(!!editing?.shares)
   let moe = $state(!!editing?.moe)
-  /** In census years, read ACS rather than the census (only matters with both kinds of version). */
-  let acsInCensus = $state(!!editing?.acsInCensusYear)
+  /** This variable's census-year source; 'run' follows Year & sources (only matters with both kinds of version). */
+  let inCensusYear = $state<'run' | CensusYearSource>(editing?.inCensusYear ?? 'run')
   label = editing?.label ?? ''
   let extra = $state<ExtraLines[]>([])
 
@@ -233,12 +233,12 @@
   /** Which version each target year reads, for the year strip. */
   const strip = $derived.by(() => {
     if (!versionsNow.length) return []
-    const probe = withVersions({ id: 'strip', label: '', group: '', dataset: versionsNow[0].dataset, table: '', weight: 'population', columns: versionsNow[0].columns, acsInCensusYear: acsInCensus || undefined }, versionsNow)
+    const probe = withVersions({ id: 'strip', label: '', group: '', dataset: versionsNow[0].dataset, table: '', weight: 'population', columns: versionsNow[0].columns, ...(inCensusYear !== 'run' ? { inCensusYear } : {}) }, versionsNow)
     const all = versionsOf(probe)
     return app.years.map((y) => {
       const census = censusFor(app.releases, y, app.options.census)
       const acs = acsFor(app.releases, y)
-      const v = versionFor(probe, census, y, acs)
+      const v = versionFor(probe, census, y, acs, app.options.censusYear)
       const i = v ? all.findIndex((x) => x === v || versionKey(x) === versionKey(v)) : -1
       return { y, i, text: v ? `${y}: ${versionName(v)}${v.table ? ` · ${v.table}` : ''}${v.dataset === 'acs5' && acs ? ` (ACS ${acs})` : v.dataset === 'dec' && y !== census ? ` (${census} counts)` : ''}` : `${y}: no version, skipped` }
     })
@@ -429,7 +429,7 @@
       columns: first.columns,
       shares: shares || undefined,
       moe: moe && drafts.some((d) => d.dataset === 'acs5') ? true : undefined,
-      acsInCensusYear: acsInCensus && bothKinds ? true : undefined,
+      inCensusYear: inCensusYear !== 'run' && bothKinds ? inCensusYear : undefined,
       custom: true,
     }
     const def = withVersions(base, vs)
@@ -477,6 +477,7 @@
           idField: app.idField,
           allocation: app.options.allocation,
           census: previewCensus,
+          censusYear: app.options.censusYear,
         })
         if (seq === previewSeq) preview = res
       } catch (e) {
@@ -537,8 +538,9 @@
         {#if bothKinds}
           <div class="cy" role="radiogroup" aria-label="Source in census years">
             <span>In census years ({decYears.join(', ')}), read</span>
-            <label><input type="radio" name="cy" checked={!acsInCensus} onchange={() => (acsInCensus = false)} />the census count <small>(default)</small></label>
-            <label><input type="radio" name="cy" checked={acsInCensus} onchange={() => (acsInCensus = true)} />the ACS estimate</label>
+            <label><input type="radio" name="cy" checked={inCensusYear === 'run'} onchange={() => (inCensusYear = 'run')} />as Year & sources says <small>({app.options.censusYear === 'acs' ? 'ACS' : 'census count'})</small></label>
+            <label><input type="radio" name="cy" checked={inCensusYear === 'census'} onchange={() => (inCensusYear = 'census')} />the census count</label>
+            <label><input type="radio" name="cy" checked={inCensusYear === 'acs'} onchange={() => (inCensusYear = 'acs')} />the ACS estimate</label>
           </div>
         {/if}
         {#if strip.some((x) => x.i < 0)}
