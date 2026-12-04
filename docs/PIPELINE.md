@@ -191,7 +191,21 @@ Decided:
   current release of each and avoid features that only recent versions have, so older ones keep working. The Python
   script declares its Python version and dependencies in a [PEP 723](https://peps.python.org/pep-0723/) header (a
   `# /// script` block in TOML at the top), which `uv run` and `pipx run` read to set up an environment on their own.
-  The R script lists its packages at the top and says which are missing before it starts.
+  The R script installs what is missing at the top: with [pak](https://pak.r-lib.org/) when it is installed, else with
+  `install.packages()`. Both install from a dated [Posit Package Manager](https://packagemanager.posit.co/) CRAN
+  snapshot, pinned to the day the script export is implemented and verified to work, so every user gets the package
+  versions it was tested with (and binaries on Windows and macOS). The date is set then, not now; it moves only when
+  the export is re-verified against a newer snapshot.
+
+  ```r
+  # Packages, from the Posit Package Manager CRAN snapshot this script was verified with.
+  options(repos = c(CRAN = "https://packagemanager.posit.co/cran/YYYY-MM-DD"))
+  pkgs <- c("sf", "duckdb", "DBI", "httr2", "jsonlite")
+  missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing)) {
+    if (requireNamespace("pak", quietly = TRUE)) pak::pkg_install(missing) else install.packages(missing)
+  }
+  ```
 
 The Export step shows both as grayed-out "Planned" options.
 
