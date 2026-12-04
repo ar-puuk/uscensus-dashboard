@@ -38,6 +38,9 @@ npm install
 npm run dev        # http://localhost:5199
 ```
 
+On Windows, double-click `start-dev.bat` instead: it installs dependencies if needed, starts the server and opens the
+browser. `stop-dev.bat` stops it.
+
 The first `dev` or `build` downloads the DuckDB extensions (spatial, parquet, json) into `public/duckdb-ext/`, so the
 app never contacts extensions.duckdb.org at run time.
 
