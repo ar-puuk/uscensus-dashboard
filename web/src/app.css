@@ -297,19 +297,28 @@ button:disabled {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line2);
 }
+/* Track and knob are sized from two variables, so the knob keeps the same 2px inset on every side, on or off. */
 .switch {
-  width: 32px;
-  height: 18px;
+  --sw-w: 32px;
+  --sw-h: 18px;
+  box-sizing: border-box;
+  width: var(--sw-w);
+  min-width: var(--sw-w);
+  height: var(--sw-h);
+  min-height: var(--sw-h);
   padding: 2px;
   border: 0;
   border-radius: 999px;
   background: var(--line4);
   display: inline-flex;
+  align-items: center;
+  align-self: center;
   flex: none;
 }
 .switch span {
-  width: 14px;
-  height: 14px;
+  width: calc(var(--sw-h) - 4px);
+  height: calc(var(--sw-h) - 4px);
+  flex: none;
   border-radius: 50%;
   background: var(--muted2);
   transition: transform 0.15s;
@@ -319,7 +328,7 @@ button:disabled {
 }
 .switch[aria-checked='true'] span {
   background: var(--on-accent);
-  transform: translateX(14px);
+  transform: translateX(calc(var(--sw-w) - var(--sw-h)));
 }
 .check {
   width: 16px;
@@ -368,40 +377,34 @@ button:disabled {
   color: var(--ok-text);
 }
 
-/* MapLibre attribution in theme colors: the panel, its round "i" button and the text. */
+/* MapLibre's default attribution control, only recoloured for the theme (same shape, size and behaviour). */
 .maplibregl-ctrl.maplibregl-ctrl-attrib {
-  background: var(--overlay) !important;
+  background-color: var(--overlay);
   color: var(--muted2);
-  border-radius: 8px 0 0 0;
 }
 .maplibregl-ctrl-attrib.maplibregl-compact {
-  border: 1px solid var(--line3);
-  border-radius: 12px !important;
-  box-shadow: var(--shadow);
+  background-color: var(--panel);
+  color: var(--text);
 }
-.maplibregl-ctrl-attrib.maplibregl-compact-show {
-  padding: 2px 28px 2px 8px;
+.maplibregl-ctrl-attrib a {
+  color: var(--muted2);
+}
+.maplibregl-ctrl-attrib a:hover {
+  color: var(--text);
 }
 .maplibregl-ctrl-attrib-button {
-  background-color: var(--muted2) !important;
-  background-image: none !important;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill-rule='evenodd'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E") center / 22px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill-rule='evenodd'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E") center / 22px no-repeat;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20' fill='%23eceef1'%3E %3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E %3C/svg%3E");
+  background-color: rgba(255, 255, 255, 0.08);
 }
-.maplibregl-ctrl-attrib-button:hover {
-  background-color: var(--text) !important;
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: rgba(255, 255, 255, 0.1);
 }
-.maplibregl-ctrl-attrib-button:focus-visible {
-  outline: none;
-  box-shadow: none;
+[data-theme='light'] .maplibregl-ctrl-attrib-button {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20' fill='%23111418'%3E %3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E %3C/svg%3E");
+  background-color: rgba(255, 255, 255, 0.5);
 }
-.maplibregl-ctrl-attrib-inner,
-.maplibregl-ctrl-attrib-inner a {
-  color: var(--muted2) !important;
-  font-size: 11px;
-}
-.maplibregl-ctrl-attrib-inner a:hover {
-  color: var(--text) !important;
+[data-theme='light'] .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: rgba(0, 0, 0, 0.05);
 }
 .seg button:disabled {
   opacity: 0.4;

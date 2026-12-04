@@ -73,13 +73,46 @@
   let failed = $state(false)
 
   const colors = $derived(RAMP[theme])
-  // Neutral zone outlines and fill, as on the design boards; the data ramp takes over once values are shown.
-  const lineColor = $derived(theme === 'dark' ? '#7C8798' : '#7F8A9A')
-  // Outlines thicken as you zoom in; the fill thins so streets and places stay readable underneath.
-  const LINE_W = ['interpolate', ['linear'], ['zoom'], 8, 0.6, 10, 0.9, 13, 1.4, 16, 2] as unknown as ExpressionSpecification
-  const FILL_OPACITY = ['interpolate', ['linear'], ['zoom'], 8, 0.72, 12, 0.55, 15, 0.4] as unknown as ExpressionSpecification
-  /** First label layer of the basemap: zones go underneath it so place names stay on top. */
-  const labelLayer = () => map?.getStyle().layers.find((l) => l.type === 'symbol')?.id
+  // Before any values are shown, zones are drawn the way web map editors (Felt, geojson.io, Mapbox Studio) draw an
+  // uploaded layer: a light tint of one hue so the basemap stays readable, and a crisp outline in the same hue that
+  // thickens as you zoom in. Hover deepens the tint and draws a contrasting outline.
+  const tint = $derived(theme === 'dark' ? '#FF9A4D' : '#E8620F')
+  const lineColor = $derived(theme === 'dark' ? '#FFB37A' : '#C2510A')
+  const hoverLine = $derived(values ? '#FF9A4D' : theme === 'dark' ? '#FFFFFF' : '#111418')
+  const LINE_W = ['interpolate', ['linear'], ['zoom'], 8, 0.7, 11, 1.1, 14, 1.6, 17, 2.4] as unknown as ExpressionSpecification
+  // One expression for both modes (MapLibre errors when fill-opacity flips between a constant and a feature-state
+  // expression): zones with a value are drawn at 0.88, the rest as the tint above.
+  const tinted = (hover: number, rest: number) => ['case', ['!=', ['feature-state', 'v'], null], 0.88, ['boolean', ['feature-state', 'hover'], false], hover, rest]
+  // Orange over a near-black basemap reads much heavier than over a light one, so dark gets a thinner tint.
+  const FILL_OPACITY = $derived.by(() => {
+    const k = theme === 'dark' ? 0.55 : 0.9
+    return ['interpolate', ['linear'], ['zoom'], 8, tinted(0.4, 0.2 * k), 12, tinted(0.34, 0.15 * k), 15, tinted(0.28, 0.09 * k)] as unknown as ExpressionSpecification
+  })
+  const OWN = /^(zones|bgs|blocks)/
+  /** Index of the label layer that follows the basemap's last road, water or land layer. Zones go there: above
+   *  every road (so roads don't hide boundaries that run along them) and under the place and street names. */
+  function anchorIndex(layers: StyleSpecification['layers']): number {
+    let last = -1
+    layers.forEach((l, i) => l.type !== 'symbol' && !OWN.test(l.id) && (last = i))
+    const i = layers.findIndex((l, j) => j > last && l.type === 'symbol')
+    return i < 0 ? layers.length : i
+  }
+  const labelLayer = () => {
+    const layers = map?.getStyle().layers ?? []
+    return layers[anchorIndex(layers)]?.id
+  }
+  /** Basemap switch: carry our sources and layers into the new style, so they are drawn from its first frame
+   *  (and, when MapLibre can diff the two styles, never removed at all) instead of disappearing until it loads. */
+  function keepOwn(prev: StyleSpecification | undefined, next: StyleSpecification): StyleSpecification {
+    if (!prev) return next
+    const sources = { ...next.sources }
+    for (const [k, v] of Object.entries(prev.sources)) if (OWN.test(k)) sources[k] = v
+    const under = prev.layers.filter((l) => l.id === 'zones-fill' || l.id === 'zones-line')
+    const over = prev.layers.filter((l) => OWN.test(l.id) && !under.includes(l))
+    const layers = next.layers.filter((l) => !OWN.test(l.id))
+    layers.splice(anchorIndex(layers), 0, ...under)
+    return { ...next, sources, layers: [...layers, ...over] }
+  }
 
   function bbox(fc: GeoJSON.FeatureCollection): [number, number, number, number] | null {
     let b: [number, number, number, number] | null = null
@@ -100,12 +133,10 @@
       breaks.forEach((b, i) => st.push(b, colors[Math.min(i + 1, colors.length - 1)]))
       step = st
     }
-    const base = theme === 'dark' ? '#1A202A' : '#E4E9F0'
-    const hover = theme === 'dark' ? '#3A2A1E' : '#F6DCC6'
     return [
       'case',
       ['==', ['feature-state', 'v'], null],
-      ['case', ['boolean', ['feature-state', 'hover'], false], hover, base],
+      tint,
       step,
     ] as unknown as ExpressionSpecification
   }
@@ -115,7 +146,7 @@
     if (!map.getSource('zones')) map.addSource('zones', { type: 'geojson', data })
     if (!map.getLayer('zones-fill')) {
       const before = labelLayer()
-      map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': fillColor(), 'fill-opacity': values ? 0.88 : FILL_OPACITY } }, before)
+      map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': fillColor(), 'fill-opacity': FILL_OPACITY } }, before)
       map.addLayer(
         {
           id: 'zones-line',
@@ -131,7 +162,7 @@
         type: 'line',
         source: 'zones',
         paint: {
-          'line-color': '#FF9A4D',
+          'line-color': hoverLine,
           'line-width': ['case', ['boolean', ['feature-state', 'sel'], false], 2.5, ['boolean', ['feature-state', 'hover'], false], 2, 0],
         },
       })
@@ -173,6 +204,8 @@
         'zones-hover',
       )
     }
+    map.setPaintProperty('bgs-line', 'line-color', theme === 'dark' ? '#6aa9e0' : '#2367a8')
+    map.setPaintProperty('blocks-pt', 'circle-color', ['case', ['get', 'outside'], '#ff5f56', theme === 'dark' ? '#a9c7e8' : '#2367a8'])
     map.setFilter('blocks-pt', outsideOnly ? ['==', ['get', 'outside'], true] : null)
   }
 
@@ -202,9 +235,11 @@
       map.setFeatureState({ source: 'zones', id }, { v: values ? (values.get(id) ?? 0) : null })
     }
     map.setPaintProperty('zones-fill', 'fill-color', fillColor())
-    map.setPaintProperty('zones-fill', 'fill-opacity', values ? 0.88 : FILL_OPACITY)
+    map.setPaintProperty('zones-fill', 'fill-opacity', FILL_OPACITY)
     map.setPaintProperty('zones-line', 'line-color', values ? (theme === 'dark' ? 'rgba(11,13,16,0.55)' : 'rgba(255,255,255,0.8)') : lineColor)
     map.setPaintProperty('zones-line', 'line-width', values ? 0.5 : LINE_W)
+    map.setPaintProperty('zones-line', 'line-opacity', values ? 1 : 0.9)
+    if (map.getLayer('zones-hover')) map.setPaintProperty('zones-hover', 'line-color', hoverLine)
   }
 
   let lastSel: number | null = null
@@ -240,7 +275,6 @@
         style: styleFor(basemap, theme),
         bounds: data ? (bbox(data) ?? undefined) : [-125, 24, -66, 50],
         fitBoundsOptions: { padding: 48 },
-        attributionControl: { compact: false },
         dragRotate: false,
         pitchWithRotate: false,
       })
@@ -250,6 +284,8 @@
     }
     map = m
     shownStyle = styleKey
+    // For the end-to-end tests (dev server only).
+    if (import.meta.env.DEV) (globalThis as unknown as { __map: MlMap }).__map = m
     m.addControl(new ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left')
     m.touchZoomRotate.disableRotation()
     // Keep the canvas in step with its container (panels open and close around it).
@@ -257,15 +293,25 @@
     ro.observe(el)
     m.once('remove', () => ro.disconnect())
     let first = true
-    m.on('style.load', () => {
-      addLayers()
+    // A full style load fires style.load; a style MapLibre could diff in place only fires styledata. Either way, put
+    // back what lives outside the style (feature state: values, selection, highlight) and recolour for the theme.
+    const restore = () => {
+      if (ready) return
+      try {
+        addLayers()
+        applyHighlight()
+      } catch {
+        return // "Style is not done loading": the next styledata or style.load tries again
+      }
       ready = true
       if (first) {
         first = false
         m.resize()
         fit(false)
       }
-    })
+    }
+    m.on('style.load', restore)
+    m.on('styledata', restore)
     m.on('mousemove', 'zones-fill', (e) => {
       const id = e.features?.[0]?.id
       if (id == null) return
@@ -318,7 +364,7 @@
     if (map && k !== shownStyle) {
       shownStyle = k
       ready = false
-      map.setStyle(styleFor(basemap, theme))
+      map.setStyle(styleFor(basemap, theme), { transformStyle: keepOwn })
     }
   })
 

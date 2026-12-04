@@ -398,9 +398,6 @@
     text-transform: uppercase;
     color: var(--faint);
   }
-  .mx .switch {
-    width: 30px;
-  }
   .mx .switch:disabled {
     opacity: 0.45;
     cursor: not-allowed;
