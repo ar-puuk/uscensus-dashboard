@@ -1,8 +1,10 @@
+import { untrack } from 'svelte'
 import { CATALOG, DEFAULT_ON, KEYLESS, PRESETS, columnCount } from './catalog'
-import { loadKey, saveKey, verifyKey, latestAcsYear } from './census'
+import { loadKey, saveKey, verifyKey } from './census'
 import { query, warmUp } from './db'
-import { loadMine, saveMine } from './builder'
-import { findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, type Geography, type Overlap, type RunResult } from './pipeline'
+import { loadMine, migrateDef, saveMine } from './builder'
+import { blocksTable, findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, runPlan, zoneStatsTable, type Geography, type Overlap, type RunResult } from './pipeline'
+import { acsBgYears, cachedReleases, lastCensus, loadReleases, pepYearFor, targetYears, type Releases } from './releases'
 import { shortNames } from './writers'
 import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
 import { recipeJson, type ExportContext } from './export'
@@ -21,7 +23,7 @@ export const STEPS: { id: Step; title: string; sub: string }[] = [
 export type KeyState = 'none' | 'unverified' | 'checking' | 'ok' | 'bad'
 
 /** Data sets that only the Census API (with a key) can provide. */
-export const needsKey = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec2020'
+export const needsKey = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec'
 
 /** Keyless stand-ins used when there is no key (TIGERweb block counts). */
 const SUBSTITUTES: Record<string, string> = { pop: 'pop_tiger', du: 'du_tiger' }
@@ -32,12 +34,12 @@ export interface Toast {
   text: string
 }
 
-export type SourceId = 'acs5' | 'dec2020' | 'nces-public' | 'nces-private' | 'nces-college'
+export type SourceId = 'acs5' | 'dec' | 'nces-public' | 'nces-private' | 'nces-college'
 
 /** Which source switch a definition belongs to. */
 export function sourceOf(d: VariableDef): SourceId {
   if (d.dataset === 'nces') return d.table.includes('PRIVATE') ? 'nces-private' : d.table.includes('POSTSECONDARY') ? 'nces-college' : 'nces-public'
-  return d.dataset === 'tiger' ? 'dec2020' : d.dataset
+  return d.dataset === 'tiger' ? 'dec' : d.dataset
 }
 
 export interface ZoneStat {
@@ -121,8 +123,9 @@ class AppState {
   highlight = $state.raw<{ ids: number[]; label: string } | null>(null)
 
   // Year and key
-  year = $state(2024)
-  latestYear = $state(2024)
+  /** What the Census API has published (from its metadata), refreshed in the background on start. */
+  releases = $state.raw<Releases>(cachedReleases())
+  year = $state(Math.max(...acsBgYears(cachedReleases())))
   key = $state(loadKey())
   keyState = $state<KeyState>(loadKey() ? 'unverified' : 'none')
   rememberKey = $state(!!loadKey())
@@ -134,7 +137,7 @@ class AppState {
   editing = $state.raw<VariableDef | null>(null)
   /** Sources switched off on the Year & sources step; their variables are skipped. */
   sourcesOff = $state<SourceId[]>([])
-  options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, ...loadPrefs().options })
+  options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...loadPrefs().options })
   naming = $state<Naming>({ prefix: '', suffix: '', shpSafe: false, ...loadPrefs().naming })
   pendingRecipe: { idField?: string; keepFields?: string[] } | null = null
 
@@ -164,6 +167,11 @@ class AppState {
       $effect(() => {
         localStorage.setItem(OPTIONS_STORE, JSON.stringify({ options: this.options, naming: this.naming }))
       })
+      // The blocks follow the census the year uses: read them (in the background) whenever that changes.
+      $effect(() => {
+        void this.census
+        if (this.zones && this.zonesToken) untrack(() => this.readGeography())
+      })
     })
     warmUp()
       .then(() => (this.engine = 'ready'))
@@ -171,16 +179,52 @@ class AppState {
         this.engine = 'error'
         this.engineError = String(e?.message ?? e)
       })
-    latestAcsYear()
-      .then((y) => {
-        this.latestYear = y
-        if (this.year > y) this.year = y
-      })
-      .catch(() => {})
+    loadReleases().then((r) => {
+      const latest = Math.max(...acsBgYears(this.releases))
+      this.releases = r
+      // Follow a new release if the year was on the latest one; otherwise keep the year if it is still offered.
+      const years = targetYears(r)
+      if (this.year === latest || !years.includes(this.year)) this.year = years.at(-1)!
+    })
   }
 
   get projectName() {
     return this.project.trim() || this.zones?.fileName.replace(/\.[^.]+$/, '') || 'Untitled project'
+  }
+
+  /** Latest ACS release with block groups on the API. */
+  get latestYear() {
+    return Math.max(...acsBgYears(this.releases))
+  }
+
+  /** Target years on offer, from the first census with blocks to the latest ACS release. */
+  get years() {
+    return targetYears(this.releases)
+  }
+
+  /** Census, ACS release and Population Estimates year the current settings use. */
+  get plan() {
+    return runPlan(this.releases, this.year, this.options)
+  }
+
+  /** Census whose blocks and counts the current year uses. */
+  get census() {
+    return this.plan.census
+  }
+
+  /** Population Estimates year that can bring the census's counts to the target year (whether or not it is on). */
+  get pepYear() {
+    return pepYearFor(this.releases, this.census, this.year)
+  }
+
+  /** The last census before the target year: the default census. */
+  get defaultCensus() {
+    return lastCensus(this.releases, this.year)
+  }
+
+  /** Changes when the map's block and block-group layers must be read again. */
+  get layerToken() {
+    return `${this.zonesToken}|${this.census}|${this.plan.acsGeo ?? this.census}`
   }
 
   get hasKey() {
@@ -236,8 +280,8 @@ class AppState {
   /** Share, margin-of-error and derived columns a definition adds. */
   extraColumns(d: VariableDef): string[] {
     const out: string[] = []
-    const census = /^[A-Z]+\d+[A-Z]?$/.test(d.table) && (d.dataset === 'acs5' || d.dataset === 'dec2020')
-    if (d.shares && census) for (const c of d.columns) if (!(c.terms.length === 1 && /_001[EN]$/.test(c.terms[0].v))) out.push(`${c.name}_SH`)
+    const census = /^[A-Z]+\d+[A-Z]?$/.test(d.table) && (d.dataset === 'acs5' || d.dataset === 'dec')
+    if (d.shares && census) for (const c of d.columns) if (!(c.terms.length === 1 && /(_001[EN]|^[A-Z]+\d{3}[A-Z]{0,2}001)$/.test(c.terms[0].v))) out.push(`${c.name}_SH`)
     if (d.dataset === 'acs5' && (d.moe || this.options.moe)) for (const c of d.columns) out.push(`${c.name}_M`)
     for (const f of d.derived ?? []) out.push(f.name)
     return out
@@ -332,7 +376,7 @@ class AppState {
       this.highlight = null
       await this.refreshZoneGeo()
       this.step = 'zones'
-      this.readGeography()
+      this.checkZones()
     } catch (e) {
       this.zonesError = String((e as Error)?.message ?? e)
     } finally {
@@ -352,37 +396,45 @@ class AppState {
     return `zones-${this.zonesToken}`
   }
 
-  /** Counties, blocks, zone stats and overlap checks, read in the background right after upload. */
-  async readGeography() {
-    if (!this.zones) return
+  /** Repaired geometry and overlap checks, right after upload. */
+  checkZones() {
     const token = this.zonesToken
-    this.geo = null
-    this.geoError = ''
-    this.geoBusy = true
-    this.zoneStats = new Map()
     this.overlaps = []
     query(`SELECT _zid FROM zones WHERE _repaired`).then((r) => token === this.zonesToken && (this.repairedIds = r.map((x) => Number(x._zid))))
     findOverlaps()
       .then((o) => token === this.zonesToken && (this.overlaps = o))
       .catch(() => {})
+  }
+
+  /** Counties, the census's blocks and zone stats, read in the background after upload and when the census changes. */
+  async readGeography() {
+    if (!this.zones) return
+    const token = this.zonesToken
+    const census = this.census
+    const current = () => token === this.zonesToken && census === this.census
+    this.geo = null
+    this.geoError = ''
+    this.geoBusy = true
+    this.zoneStats = new Map()
     try {
-      const g = await prepareGeography(this.geoKey, this.zones.bbox, (stage, detail) => (this.geoStage = detail ? `${stage} · ${detail}` : stage))
-      if (token !== this.zonesToken) return
-      const rows = await query(`SELECT * FROM zone_stats`)
+      const g = await prepareGeography(this.geoKey, this.zones.bbox, { census, progress: (stage, detail) => current() && (this.geoStage = detail ? `${stage} · ${detail}` : stage) })
+      if (!current()) return
+      const rows = await query(`SELECT * FROM ${zoneStatsTable(census)}`)
       const names = new Map(g.counties.map((c) => [c.state + c.county, c.name]))
       this.zoneStats = new Map(rows.map((r) => [Number(r._zid), { blocks: Number(r.blocks), bgs: Number(r.bgs), county: names.get(String(r.county5)) ?? String(r.county5), pop: Number(r.pop), hu: Number(r.hu) }]))
       this.geo = g
     } catch (e) {
-      if (token === this.zonesToken) this.geoError = String((e as Error)?.message ?? e)
+      if (current()) this.geoError = String((e as Error)?.message ?? e)
     } finally {
-      if (token === this.zonesToken) this.geoBusy = false
+      if (current()) this.geoBusy = false
     }
   }
 
   /** Block internal points as GeoJSON for the map (outside = not in any zone). */
   async blocksGeoJson(): Promise<GeoJSON.FeatureCollection> {
-    await prepareGeography(this.geoKey, this.zones!.bbox)
-    const rows = await query(`SELECT geoid, ST_X(pt) AS x, ST_Y(pt) AS y, pop, hu, _zid IS NULL AS outside FROM blocks`)
+    const census = this.result && !this.stale ? this.result.census : this.census
+    await prepareGeography(this.geoKey, this.zones!.bbox, { census })
+    const rows = await query(`SELECT geoid, ST_X(pt) AS x, ST_Y(pt) AS y, pop, hu, _zid IS NULL AS outside FROM ${blocksTable(census)}`)
     return {
       type: 'FeatureCollection',
       features: rows.map((r) => ({
@@ -393,11 +445,11 @@ class AppState {
     }
   }
 
-  /** 2020 block-group outlines as GeoJSON for the map. */
+  /** Block-group outlines for the map, in the geography of the year's ACS release. */
   async blockGroupsGeoJson(): Promise<GeoJSON.FeatureCollection> {
-    const g = await prepareGeography(this.geoKey, this.zones!.bbox)
-    await prepareBlockGroups(this.geoKey, g.counties)
-    const rows = await query(`SELECT bg, ST_AsGeoJSON(geom) AS gj FROM bg_poly`)
+    const g = await prepareGeography(this.geoKey, this.zones!.bbox, { census: this.census })
+    const table = await prepareBlockGroups(this.geoKey, g.counties, this.plan.acsGeo ?? this.census)
+    const rows = await query(`SELECT bg, ST_AsGeoJSON(geom) AS gj FROM ${table}`)
     return {
       type: 'FeatureCollection',
       features: rows.map((r) => ({ type: 'Feature', properties: { bg: String(r.bg) }, geometry: JSON.parse(String(r.gj)) })),
@@ -503,7 +555,7 @@ class AppState {
         },
         (stage, detail) => (this.progress = [...this.progress, detail ? `${stage} · ${detail}` : stage]),
       )
-      const [o] = await query(`SELECT count(*) AS n, sum(pop) AS pop, sum(hu) AS hu FROM blocks WHERE _zid IS NULL`)
+      const [o] = await query(`SELECT count(*) AS n, sum(pop) AS pop, sum(hu) AS hu FROM ${blocksTable(res.census)} WHERE _zid IS NULL`)
       this.outside = { blocks: Number(o.n), pop: Number(o.pop ?? 0), hu: Number(o.hu ?? 0) }
       const desc = await query(`DESCRIBE SELECT * EXCLUDE (geom, _zid) FROM result`)
       this.resultCols = desc.map((d) => String(d.column_name))
@@ -551,8 +603,9 @@ class AppState {
   async openRecipe(file: File) {
     try {
       const r = JSON.parse(await file.text())
-      const defs: VariableDef[] = Array.isArray(r.definitions) ? r.definitions : r.variables
-      if (!Array.isArray(defs)) throw new Error('This file is not a Zone Data Studio recipe.')
+      const raw: VariableDef[] = Array.isArray(r.definitions) ? r.definitions : r.variables
+      if (!Array.isArray(raw)) throw new Error('This file is not a Zone Data Studio recipe.')
+      const defs = raw.map(migrateDef)
       const custom = defs.filter((d) => d.custom)
       for (const d of custom) this.mine = [...this.mine.filter((m) => m.id !== d.id), d]
       saveMine(this.mine)
@@ -560,10 +613,10 @@ class AppState {
       this.selected = ids.map((id) => Object.entries(SUBSTITUTES).find(([, v]) => v === id)?.[0] ?? id).filter((id) => this.allDefs.some((d) => d.id === id))
       if (r.weights) this.weights = r.weights
       if (typeof r.project === 'string') this.project = r.project
-      if (Array.isArray(r.sourcesOff)) this.sourcesOff = r.sourcesOff
+      if (Array.isArray(r.sourcesOff)) this.sourcesOff = r.sourcesOff.map((x: string) => (x === 'dec2020' ? 'dec' : x))
       if (r.options) this.options = { ...this.options, ...r.options }
       if (r.naming) this.naming = { ...this.naming, ...r.naming }
-      if (Number.isFinite(r.year)) this.year = Math.min(r.year, this.latestYear)
+      if (Number.isFinite(r.year)) this.year = Math.min(Math.max(r.year, this.years[0]), this.latestYear)
       if (r.zones?.idField) {
         if (this.zones && this.zones.fields.some((f) => f.name === r.zones.idField)) this.idField = r.zones.idField
         else this.pendingRecipe = { idField: r.zones.idField, keepFields: r.zones.keepFields }

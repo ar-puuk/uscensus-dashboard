@@ -35,6 +35,28 @@ Census API, TIGERweb and NCES ArcGIS services all allow browser requests. Respon
 (`zds-v1`) without the API key. LEHD (LODES) and www2.census.gov downloads do not allow browser requests and would
 need a relay; LEHD is on hold.
 
+## Years and geography follow the Census API's own metadata
+
+Which releases exist is read from the API catalog (`api.census.gov/data.json`, no key, refreshed daily and kept in
+localStorage) and each ACS release's `geography.json` (whether it reaches block groups; cached for good). The target
+year runs from the first census with blocks (2010) to the latest ACS 5-year release with block groups. Built-in
+defaults cover the time before the catalog answers.
+
+- **ACS geography is the decade's census geography.** Releases up to 2019 are on 2010 block groups, 2020 on are on 2020
+  block groups. Before 2013 the API has ACS only by tract, so those years run without ACS (the matrix hatches them).
+- **The census is a setting, defaulting to the last census before the year.** It decides the blocks that place data in
+  zones, the population, household (2010 SF1 H13, 2020 DHC H9) and housing-unit weights, and the Decennial counts.
+  TIGERweb serves 2010 blocks (`tigerWMS_Census2010` layer 18, block groups 16) and 2020 blocks (layer 10, 8).
+- **Mixing a census with another decade's ACS** (2020 blocks for ACS 2017, say) needs no block relationship file: each
+  block's internal point is placed in the ACS geography's block-group outline (`blocks_<census>_in_<decade>`), and the
+  block-group estimate is split over the blocks found inside it. Block groups with no block point inside are reported
+  as unallocated.
+- **Decennial variables are written in 2020 DHC codes**, with a `byCensus[2010]` copy in SF1 codes for the curated ones.
+  A builder variable keeps the census it was read from; a run on the other census skips it with a note.
+- **Population Estimates only scale forward**, within the census's own series: vintage 2019 `pep/population` for 2010
+  (DATE_CODE 1 = census, 3 + k = July 2010 + k), `pep/charv` vintages for 2020. A 2020 census used for a 2017 target is
+  not scaled back.
+
 ## Counties are chosen by overlap
 
 Counties come from TIGERweb by the zones' convex hull, then any county holding under 0.2% of the zone area (edge
@@ -42,8 +64,8 @@ slivers of generalized outlines) is dropped before whole-county blocks are read.
 
 ## Allocation, margins of error and scaling (added with the canvas features)
 
-- **Allocation.** Block-weighted (default) splits each ACS block group to its 2020 blocks by the variable's weight; area-weighted
-  intersects zones with TIGERweb block-group outlines (layer 8, generalized to ~10 m) and splits by area share. Geometry is snapped
+- **Allocation.** Block-weighted (default) splits each ACS block group to the chosen census's blocks by the variable's weight; area-weighted
+  intersects zones with TIGERweb block-group outlines of the ACS release's geography (generalized to ~10 m) and splits by area share. Geometry is snapped
   to a 1e-6° grid before intersecting, because generalized outlines otherwise raise GEOS "non-noded intersection" errors.
   Both paths produce a `zb (_zid, bg, s_<weight>)` table, so ACS sums, MOEs and checks share one code path. Dasymetric is shown
   but not built.
@@ -51,10 +73,10 @@ slivers of generalized outlines) is dropped before whole-county blocks are read.
   formula 1). Covariance is ignored; methods.md says so.
 - **Shares** are zone sums divided by zone sums of the table total (line _001), never averaged rates.
 - **Integerize** is bucket rounding over all zones: it keeps each column's regional total, not per-county totals.
-- **Population Estimates** scale Decennial and block counts by county growth from April 2020 to July of the target year,
-  from `/pep/charv` (newest vintage first, largest row per county/year/month = the total). Opt-in; needs a key.
+- **Population Estimates** scale Decennial and block counts by county growth from the census (April 1) to July of the target
+  year (see above; in `charv`, the largest row per county/year/month is the total). Opt-in; needs a key.
 - **Overlaps** are pairs whose intersection exceeds 1% of the smaller zone. Generalized boundary files (like the sample tracts)
   have hundreds of thin edge slivers that are not real overlaps.
 - **Testing without a key.** `e2e/engine.mjs` answers api.census.gov data calls with synthetic, internally consistent numbers via
   Playwright routing, while TIGERweb and NCES stay live. It checks parts, shares, MOEs, derived columns, PEP, both
-  allocations, integerizing and the XLSX/roll-up export. The real Census responses for ACS, Decennial and PEP are still unverified.
+  allocations, integerizing, 2017 runs on 2010 blocks and on 2020 blocks placed in 2010 block groups, and the XLSX/roll-up export. The real Census responses for ACS, Decennial and PEP are still unverified.

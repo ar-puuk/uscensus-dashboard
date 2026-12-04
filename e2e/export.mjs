@@ -15,7 +15,7 @@ const r = await page.evaluate(async ({ b64, fixture }) => {
   const s = await window.__zones.importZones([new File([bytes], fixture)])
   const cat = window.__catalog
   const defs = [...cat.KEYLESS, ...cat.CATALOG.filter((d) => d.dataset === 'nces')]
-  const input = { defs, year: 2024, key: '', bbox: s.bbox, idField: 'TAZID', keepFields: s.fields.map((f) => f.name).filter((n) => n !== 'TAZID') }
+  const input = { defs, year: 2024, key: '', bbox: s.bbox, idField: 'TAZID', keepFields: s.fields.map((f) => f.name).filter((n) => n !== 'TAZID'), geoKey: 'x1' }
   const run = await window.__pipeline.run(input)
   const ctx = { defs, run, year: 2024, idField: 'TAZID', keepFields: input.keepFields, zoneFile: s.fileName }
   const out = []

@@ -15,16 +15,16 @@
   <div class="body scroll">
     <h3>Where the numbers come from</h3>
     <ul>
-      <li><b>2020 Census DHC</b> (Census API, block level): population, group quarters, households, households by size, housing units, and any DHC table you build.</li>
-      <li><b>ACS 5-year</b> (Census API, block-group level): the release ending in your target year, e.g. 2020–2024 for 2024.</li>
-      <li><b>2020 Census blocks</b> (TIGERweb): each block's internal point, population and housing units. These need no key.</li>
+      <li><b>Decennial census</b> (Census API, block level): 2010 SF1 or 2020 DHC. Population, group quarters, households, households by size, housing units, and any table you build. By default the last census before your target year; you can pick the other one.</li>
+      <li><b>ACS 5-year</b> (Census API, block-group level): the release ending in your target year, e.g. 2020–2024 for 2024, or the latest one before it. Releases up to 2019 use 2010 block groups; from 2020 on, 2020 block groups.</li>
+      <li><b>Census blocks</b> (TIGERweb): each block's internal point, population and housing units, for the census used. These need no key.</li>
       <li><b>NCES public schools</b> (EDGE): enrollment by grade and FTE teachers for the school year ending in your target year or the latest before it.</li>
     </ul>
     <h3>How values reach zones</h3>
     <ol>
-      <li>Every 2020 block in the counties your zones cover is read, and each block joins the zone that contains its internal point. Whole counties are read so block-group shares are complete.</li>
-      <li>Decennial block counts are summed as they are. They are exact for 2020.</li>
-      <li>ACS block-group estimates are split to their blocks in proportion to each block's share of the group's weight (2020 households by default; population, housing units or land area per variable), then summed to zones.</li>
+      <li>Every block of the census used, in the counties your zones cover, is read, and each block joins the zone that contains its internal point. Whole counties are read so block-group shares are complete.</li>
+      <li>Decennial block counts are summed as they are. They are exact for the census year, and can be scaled to the target year by county Population Estimates.</li>
+      <li>ACS block-group estimates are split to their blocks in proportion to each block's share of the group's weight (households by default; population, housing units or land area per variable), then summed to zones. When the ACS release and the blocks are from different censuses (2020 blocks for a 2017 release, say), each block is first placed in the ACS block group that holds its internal point.</li>
       <li>Schools are counted in the zone that holds their location.</li>
     </ol>
     <h3>Checks</h3>

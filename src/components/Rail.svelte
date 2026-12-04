@@ -10,7 +10,7 @@
       case 'zones':
         return app.zones ? `${fmtNum(app.zones.count)} zones · ${app.zones.crs.code ?? 'custom CRS'}` : ''
       case 'sources':
-        return app.hasKey ? `ACS ${app.year - 4}–${String(app.year).slice(2)} · Dec 2020` : `${app.year} · no key`
+        return app.hasKey ? `${app.plan.acs ? `ACS ${app.plan.acs - 4}–${String(app.plan.acs).slice(2)}` : `${app.year}`} · Dec ${app.census}` : `${app.year} · no key`
       case 'variables':
         return `${app.selected.length} selected`
       case 'review':

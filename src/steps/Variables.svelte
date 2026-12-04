@@ -5,7 +5,7 @@
   import type { VariableDef, Weight } from '../lib/types'
 
   let q = $state('')
-  const DATASET: Record<VariableDef['dataset'], string> = { acs5: 'ACS', dec2020: 'DEC', tiger: 'TIGER', nces: 'NCES' }
+  const DATASET: Record<VariableDef['dataset'], string> = { acs5: 'ACS', dec: 'DEC', tiger: 'TIGER', nces: 'NCES' }
   const WEIGHT_TEXT: Record<Weight, string> = { households: 'households', population: 'population', housing: 'housing units', area: 'land area' }
   /** Group colours, as on the design board. */
   const GROUP_COLOR: Record<string, string> = {
@@ -66,7 +66,7 @@
   const weightOf = (d: VariableDef) => app.weights[d.id] ?? d.weight
   const weightText = (d: VariableDef) => (d.dataset === 'acs5' ? WEIGHT_TEXT[weightOf(d)] : d.dataset === 'nces' ? 'school point' : 'block exact')
   const hasProblems = $derived(app.duplicateColumns.length > 0 || (longNames.length > 0 && !app.naming.shpSafe) || app.blocked.length > 0)
-  const canEdit = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec2020'
+  const canEdit = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec'
 </script>
 
 <div class="wrap">
@@ -97,7 +97,7 @@
       {#if !app.hasKey}
         <div class="alert warn">
           <Icon name="key" size={16} />
-          <span>No Census key: ACS and Decennial rows are skipped, and population and dwelling units come from 2020 block counts instead. <button class="linkbtn" type="button" onclick={() => app.go('sources')}>Add a key</button></span>
+          <span>No Census key: ACS and Decennial rows are skipped, and population and dwelling units come from {app.census} block counts instead. <button class="linkbtn" type="button" onclick={() => app.go('sources')}>Add a key</button></span>
         </div>
       {/if}
 
@@ -185,7 +185,7 @@
           <label><input class="check" type="checkbox" bind:checked={app.naming.shpSafe} /><span class="ol">Keep names Shapefile-safe<small>10 characters or fewer, upper case</small></span></label>
           <label><input class="check" type="checkbox" bind:checked={app.options.moe} /><span class="ol">Add margins of error<small>ACS columns only, approximated after apportionment</small></span></label>
           <label><input class="check" type="checkbox" bind:checked={app.options.integerize} /><span class="ol">Integerize counts<small>Bucket rounding that keeps county totals</small></span></label>
-          <label class:dis={app.year <= 2020}><input class="check" type="checkbox" bind:checked={app.options.pep} disabled={app.year <= 2020} /><span class="ol">Scale to {app.year} with Population Estimates<small>{app.year > 2020 ? '2020 block counts × county growth; needs a key' : 'Not needed for 2020 and earlier'}</small></span></label>
+          <label class:dis={!app.pepYear}><input class="check" type="checkbox" bind:checked={app.options.pep} disabled={!app.pepYear} /><span class="ol">Scale to {app.year} with Population Estimates<small>{app.pepYear ? `${app.census} block counts × county growth to July ${app.pepYear}; needs a key` : app.year <= app.census ? `Not needed: the counts are from the ${app.census} census` : `No estimates bring ${app.census} counts to ${app.year}`}</small></span></label>
         </div>
       </section>
 

@@ -37,7 +37,7 @@
       icon: 'layers' as const,
       run: () => (app.options.allocation = app.options.allocation === 'block' ? 'area' : 'block'),
     },
-    ...Array.from({ length: app.latestYear - 2013 + 1 }, (_, i) => app.latestYear - i).map((y) => ({
+    ...[...app.years].reverse().map((y) => ({
       id: `year-${y}`,
       label: `Target year ${y}`,
       group: 'Year',

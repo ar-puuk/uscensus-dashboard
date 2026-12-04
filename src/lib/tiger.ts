@@ -1,9 +1,19 @@
 import { getJson } from './fetcher'
 import type { CountyRef } from './types'
 
-const TIGER = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Census2020/MapServer'
-const LAYER_BLOCKS = 10
+const BASE = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb'
+const TIGER = `${BASE}/tigerWMS_Census2020/MapServer`
 const LAYER_COUNTIES = 82
+/** Each census's TIGERweb service and the layer ids of its blocks and block groups. */
+const CENSUS_LAYERS: Record<number, { url: string; blocks: number; bgs: number }> = {
+  2010: { url: `${BASE}/tigerWMS_Census2010/MapServer`, blocks: 18, bgs: 16 },
+  2020: { url: TIGER, blocks: 10, bgs: 8 },
+}
+const layers = (census: number) => {
+  const l = CENSUS_LAYERS[census]
+  if (!l) throw new Error(`TIGERweb has no ${census} census blocks.`)
+  return l
+}
 
 type Bbox = [number, number, number, number]
 const envelope = (b: Bbox) =>
@@ -43,10 +53,12 @@ export interface BlockPoint {
 }
 
 /**
- * All 2020 blocks of one county: internal point plus population and housing-unit counts. Geometry is not requested;
- * zones are matched by each block's internal point. Whole counties are read so that block-group weights are complete.
+ * All blocks of one county in a census (2010 or 2020): internal point plus population and housing-unit counts.
+ * Geometry is not requested; zones are matched by each block's internal point. Whole counties are read so that
+ * block-group weights are complete.
  */
-export async function blockPoints(c: CountyRef): Promise<BlockPoint[]> {
+export async function blockPoints(c: CountyRef, census: number): Promise<BlockPoint[]> {
+  const { url: TIGER, blocks: LAYER_BLOCKS } = layers(census)
   const out: BlockPoint[] = []
   const page = 50000
   for (let offset = 0; ; offset += page) {
@@ -59,7 +71,8 @@ export async function blockPoints(c: CountyRef): Promise<BlockPoint[]> {
     for (const f of res.features ?? []) {
       const a = f.attributes
       out.push({
-        geoid: String(a.GEOID),
+        // 2010 blocks split after the census carry a suffix letter; their counts belong to the census block.
+        geoid: String(a.GEOID).slice(0, 15),
         pop: Number(a.POP100) || 0,
         hu: Number(a.HU100) || 0,
         aland: Number(a.AREALAND) || 0,
@@ -72,13 +85,12 @@ export async function blockPoints(c: CountyRef): Promise<BlockPoint[]> {
   return out
 }
 
-const LAYER_BLOCK_GROUPS = 8
-
 /**
- * 2020 block-group outlines of one county (lon/lat, generalized to about 10 m), for area-weighted allocation and the
- * map's block-group layer.
+ * Block-group outlines of one county in a census's geography (lon/lat, generalized to about 10 m): for area-weighted
+ * allocation, for placing one census's blocks in the other census's block groups, and for the map.
  */
-export async function blockGroupPolygons(c: CountyRef): Promise<GeoJSON.Feature[]> {
+export async function blockGroupPolygons(c: CountyRef, census: number): Promise<GeoJSON.Feature[]> {
+  const { url: TIGER, bgs: LAYER_BLOCK_GROUPS } = layers(census)
   const out: GeoJSON.Feature[] = []
   const page = 1000
   for (let offset = 0; ; offset += page) {

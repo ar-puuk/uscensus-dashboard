@@ -22,7 +22,7 @@ const geo = await page.evaluate(async (b64) => {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
   const s = await window.__zones.importZones([new File([bytes], 'taz_slco_shp.zip')])
   window.__s = s
-  const g = await window.__pipeline.prepareGeography('t1', s.bbox)
+  const g = await window.__pipeline.prepareGeography('t1', s.bbox, { census: 2020 })
   const ids = await window.__db.query(`SELECT geoid FROM blocks`)
   const ov = await window.__pipeline.findOverlaps()
   return { g, s: { count: s.count, bbox: s.bbox }, blocks: ids.map((r) => String(r.geoid)), overlaps: ov.length }
@@ -31,30 +31,30 @@ census.setBlocks(geo.blocks)
 const bgs = [...new Set(geo.blocks.map((b) => b.slice(0, 12)))]
 console.log('geography', geo.g.counties.map((c) => c.name), geo.g.blocks, 'blocks,', geo.g.blocksInZones, 'in zones,', bgs.length, 'BGs, overlaps', geo.overlaps)
 
-async function runWith(options, ids) {
-  return page.evaluate(async ({ options, ids, key }) => {
+async function runWith(options, ids, year = 2024) {
+  return page.evaluate(async ({ options, ids, key, year }) => {
     const cat = window.__catalog
     const defs = cat.CATALOG.filter((d) => ids.includes(d.id))
-    const res = await window.__pipeline.run({ defs, year: 2024, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options }, () => {})
+    const res = await window.__pipeline.run({ defs, year, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options: { census: 'last', ...options } }, () => {})
     const cols = (await window.__db.query(`DESCRIBE result`)).map((r) => String(r.column_name))
     const sums = (await window.__db.query(`SELECT ${cols.filter((c) => !['TAZID', 'geom', '_zid'].includes(c)).map((c) => `sum("${c}")::DOUBLE AS "${c}", min("${c}")::DOUBLE AS "min_${c}", max("${c}")::DOUBLE AS "max_${c}", bool_and("${c}" = round("${c}")) AS "int_${c}"`).join(', ')} FROM result`))[0]
     return { res, cols, sums }
-  }, { options, ids, key: FAKE_KEY })
+  }, { options, ids, key: FAKE_KEY, year })
 }
 
 
 // The builder's preview must give the same numbers as a full run for its three zones.
-async function previewMatches(allocation, defId) {
-  return page.evaluate(async ({ allocation, defId, key }) => {
+async function previewMatches(allocation, defId, year = 2024, census = 'last') {
+  return page.evaluate(async ({ allocation, defId, key, year, census }) => {
     const def = window.__catalog.CATALOG.find((d) => d.id === defId)
     const lines = [...new Set(def.columns.flatMap((c) => c.terms.map((t) => t.v)))]
-    const pv = await window.__pipeline.previewDef({ def, lines, key, geoKey: 't1', bbox: window.__s.bbox, year: 2024, idField: 'TAZID', allocation })
+    const pv = await window.__pipeline.previewDef({ def, lines, key, geoKey: 't1', bbox: window.__s.bbox, year, idField: 'TAZID', allocation, census })
     const zids = pv.zones.map((z) => z.zid).join(',')
     const full = await window.__db.query(`SELECT _zid, ${def.columns.map((c) => `"${c.name}"::DOUBLE AS "${c.name}"`).join(', ')} FROM result WHERE _zid IN (${zids})`)
     const byZ = new Map(full.map((r) => [Number(r._zid), r]))
     const diffs = pv.zones.flatMap((z) => def.columns.map((c, i) => Math.abs(z.values[i] - Number(byZ.get(z.zid)?.[c.name] ?? NaN))))
     return { n: pv.zones.length, maxDiff: Math.max(...diffs), source: pv.source, sample: pv.zones[0] }
-  }, { allocation, defId, key: FAKE_KEY })
+  }, { allocation, defId, key: FAKE_KEY, year, census })
 }
 
 const ALL = ['pop', 'gq', 'hh', 'du', 'hhsize', 'inc', 'veh', 'minority', 'lowinc', 'unemp', 'ejdemog', 'stu', 'privsch', 'college']
@@ -107,13 +107,47 @@ check(pvA.n === 3 && pvA.maxDiff < 1e-6, `block preview equals the run for ${pvA
 const pvH = await previewMatches('block', 'hh')
 check(pvH.n === 3 && pvH.maxDiff < 1e-6, `Decennial preview equals the run (max diff ${pvH.maxDiff})`)
 
-// 5. Export: xlsx + parent rollup + extras in the dictionary.
+// 5. A 2017 target: ACS 2013–2017 is on 2010 block groups. By default the 2010 census's blocks and SF1 counts are used;
+//    with the 2020 census chosen, 2020 blocks are placed in the 2010 block groups by internal point.
+const g10 = await page.evaluate(async () => {
+  const g = await window.__pipeline.prepareGeography('t1', window.__s.bbox, { census: 2010 })
+  const ids = await window.__db.query(`SELECT geoid FROM blocks_2010`)
+  return { g, blocks: ids.map((r) => String(r.geoid)) }
+})
+console.log('2010 geography', g10.g.blocks, 'blocks,', g10.g.blocksInZones, 'in zones')
+check(g10.g.census === 2010 && g10.blocks.every((b) => b.length === 15), '2010 blocks read with 15-digit ids')
+census.setBlocks(g10.blocks)
+const d = await runWith({ allocation: 'block', moe: false, integerize: false, pep: true }, ['pop', 'gq', 'hh', 'du', 'hhsize', 'inc', 'veh'], 2017)
+console.log('2017 run', d.res.ms, 'ms; vintages', JSON.stringify(d.res.vintages), 'notes', d.res.notes)
+check(d.res.census === 2010 && d.res.vintages.acs === 2017 && d.res.vintages.dec === 2010, `2017 uses the 2010 census and ACS 2017 (${d.res.census}, ${d.res.vintages.acs})`)
+check(d.res.parts.every((p) => p.zonesOk === p.zones), `2010 SF1 parts add up: ${d.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
+check(d.res.columns.filter((c) => c.dataset === 'acs5').every((c) => c.unallocated / c.region < 0.01), 'ACS 2017 block groups found among the 2010 blocks')
+check(d.res.vintages.pep?.includes('2017'), `2010s Population Estimates used (${d.res.vintages.pep})`)
+const pv10 = await previewMatches('block', 'inc', 2017)
+check(pv10.n === 3 && pv10.maxDiff < 1e-6, `2017 preview equals the run (max diff ${pv10.maxDiff}; ${pv10.source})`)
+const d0 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop'], 2017)
+check(Math.abs(d.sums.TOTPOP / d0.sums.TOTPOP - 1.08) < 1e-6, `2010 → 2017 factor applied (${(d.sums.TOTPOP / d0.sums.TOTPOP).toFixed(4)})`)
+
+census.setBlocks(geo.blocks)
+census.setBgs([...new Set(g10.blocks.map((b) => b.slice(0, 12)))])
+const e = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false, census: 2020 }, ['hh', 'inc', 'veh'], 2017)
+console.log('2017 run on 2020 blocks', e.res.ms, 'ms; notes', e.res.notes)
+check(e.res.census === 2020 && e.res.notes.some((n) => n.includes('2010 block groups')), 'chosen 2020 census, with a note on placing blocks')
+const incE = e.res.columns.find((c) => c.name === 'INC_14999')
+const incD = d.res.columns.find((c) => c.name === 'INC_14999')
+check(incE.unallocated / incE.region < 0.02, `2010 block groups without a 2020 block point: ${(100 * incE.unallocated / incE.region).toFixed(2)}% of the estimate`)
+check(Math.abs(incE.zones / incD.zones - 1) < 0.1, `2020-block split within 10% of the 2010-block split (${incE.zones.toFixed(0)} vs ${incD.zones.toFixed(0)})`)
+const pv20 = await previewMatches('block', 'inc', 2017, 2020)
+check(pv20.n === 3 && pv20.maxDiff < 1e-6, `cross-census preview equals the run (max diff ${pv20.maxDiff}; ${pv20.source})`)
+census.setBlocks(geo.blocks)
+
+// 6. Export: xlsx + parent rollup + extras in the dictionary.
 const ex = await page.evaluate(async (key) => {
   const cat = window.__catalog
   const defs = cat.CATALOG.filter((d) => ['inc', 'minority', 'ejdemog', 'pop'].includes(d.id))
   // Parent field: any other zone field (the sample tracts have a county or tract code).
   const parent = window.__s.fields.map((f) => f.name).find((n) => n !== 'TAZID')
-  const run = await window.__pipeline.run({ defs, year: 2024, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [parent], geoKey: 't1', options: { allocation: 'block', moe: true, integerize: false, pep: false } }, () => {})
+  const run = await window.__pipeline.run({ defs, year: 2024, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [parent], geoKey: 't1', options: { allocation: 'block', moe: true, integerize: false, pep: false, census: 'last' } }, () => {})
   const ctx = { defs, run, year: 2024, idField: 'TAZID', keepFields: [parent], zoneFile: 'taz.zip', parentField: parent }
   const out = await window.__export.exportBundle(ctx, { formats: ['xlsx', 'gpkg'], crs: 'source', baseName: 'eng', decimals: 2, docs: true })
   const buf = new Uint8Array(await out.blob.arrayBuffer())

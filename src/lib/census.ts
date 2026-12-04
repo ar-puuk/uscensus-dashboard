@@ -1,4 +1,5 @@
 import { chunk, getJson, KeyError } from './fetcher'
+import { DEC_DATASET } from './releases'
 import type { CountyRef } from './types'
 
 const API = 'https://api.census.gov/data'
@@ -50,22 +51,29 @@ export async function verifyKey(key: string): Promise<boolean> {
   }
 }
 
-/** Dataset path for a target year. */
+/** Dataset path of an ACS 5-year release. */
 export const acsPath = (year: number) => `${year}/acs/acs5`
-export const DEC_PATH = '2020/dec/dhc'
+const DEC_PATH = DEC_DATASET[2020].path
+/** Dataset path of a census's block-level Decennial tables (2010 SF1, 2020 DHC). */
+export const decPath = (census: number) => DEC_DATASET[census]?.path ?? DEC_PATH
 
-/** Latest ACS 5-year release on the API, probed from metadata (no key needed). */
-export async function latestAcsYear(from = new Date().getFullYear()): Promise<number> {
-  for (let y = from; y > from - 4; y--) {
-    try {
-      await getJson(`${API}/${acsPath(y)}.json`)
-      return y
-    } catch {
-      /* not released yet */
-    }
-  }
-  return from - 2
+/**
+ * Code of a table's line. ACS and 2020 DHC lines are `<table>_<nnn><E|N>` (B19001_002E, H9_002N); 2010 SF1 lines are
+ * the table letters, the number padded to three digits, any suffix letter, then the line (H13 → H013002, P12A → P012A002).
+ */
+export function lineVar(dataset: 'acs5' | 'dec', census: number, table: string, line: number): string {
+  const n = String(line).padStart(3, '0')
+  if (dataset === 'acs5') return `${table}_${n}E`
+  if (census >= 2020) return `${table}_${n}N`
+  const m = table.match(/^([A-Z]+)(\d+)([A-Z]*)$/)
+  return m ? `${m[1]}${m[2].padStart(3, '0')}${m[3]}${n}` : `${table}${n}`
 }
+
+/** Households (occupied housing units) per block, used as the households weight. */
+export const householdsVar = (census: number) => lineVar('dec', census, census >= 2020 ? 'H9' : 'H13', 1)
+
+/** True for a variable code that is a table line (an estimate or count), not an annotation or a margin. */
+export const isLine = (name: string) => /_\d{3}[EN]$/.test(name) || /^[A-Z]+\d{3}[A-Z]{0,2}\d{3}$/.test(name)
 
 export interface CensusVariable {
   name: string
@@ -77,7 +85,7 @@ export interface CensusVariable {
 export async function groupVariables(path: string, group: string): Promise<CensusVariable[]> {
   const meta = await getJson<{ variables: Record<string, { label: string; concept?: string }> }>(`${API}/${path}/groups/${group}.json`)
   return Object.entries(meta.variables)
-    .filter(([name]) => /_\d{3}[EN]$/.test(name))
+    .filter(([name]) => isLine(name))
     .map(([name, v]) => ({ name, label: v.label, concept: v.concept ?? '' }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -145,27 +153,47 @@ export interface PepScale {
   vintage: number
   /** Estimate year used (July 1). */
   year: number
-  /** Population growth since April 2020, by 5-digit county FIPS. */
+  /** Population growth since the census (April 1), by 5-digit county FIPS. */
   factors: Map<string, number>
 }
 
 /**
- * County population growth from April 1, 2020 to July 1 of the target year, from the Population Estimates Program
- * (the "charv" characteristics dataset). Newer vintages are tried first. Rows are reduced to the largest value per
- * county, year and month, which is the all-ages, all-groups total whatever breakdown rows the API includes.
+ * County population growth from a census (April 1) to July 1 of the target year, from the Population Estimates
+ * Program: for the 2010 census the vintage 2019 series (DATE_CODE 1 is the census count, 3 + k is July 2010 + k),
+ * for the 2020 census the "charv" characteristics vintages, newest first. In charv, rows are reduced to the largest
+ * value per county, year and month, which is the all-ages, all-groups total whatever breakdown rows the API includes.
  */
-export async function pepFactors(counties: CountyRef[], target: number, key: string): Promise<PepScale> {
+export async function pepFactors(counties: CountyRef[], census: number, target: number, key: string): Promise<PepScale> {
   const states = [...new Set(counties.map((c) => c.state))]
+  const read = (url: string) =>
+    getJson<string[][]>(url).catch(async (e) => {
+      throw await asKeyError(e)
+    })
+  if (census === 2010) {
+    const year = Math.min(target, 2019)
+    const factors = new Map<string, number>()
+    for (const st of states) {
+      const [head, ...body] = await read(`${API}/2019/pep/population?get=POP,DATE_CODE&for=county:*&in=state:${st}&key=${key}`)
+      const ix = (n: string) => head.indexOf(n)
+      const by = new Map<string, number>()
+      for (const r of body) by.set(`${r[ix('state')]}${r[ix('county')]}|${r[ix('DATE_CODE')]}`, Number(r[ix('POP')]) || 0)
+      for (const c of counties.filter((c) => c.state === st)) {
+        const fips = c.state + c.county
+        const base = by.get(`${fips}|1`)
+        const now = by.get(`${fips}|${3 + year - 2010}`)
+        if (base && now) factors.set(fips, Math.min(2, Math.max(0.5, now / base)))
+      }
+    }
+    if (!factors.size) throw new Error(`Population Estimates vintage 2019 has no ${year} county rows.`)
+    return { vintage: 2019, year, factors }
+  }
   let lastErr: unknown = null
   for (let vintage = Math.min(target, new Date().getFullYear()); vintage >= 2021; vintage--) {
     try {
       const factors = new Map<string, number>()
       const year = Math.min(target, vintage)
       for (const st of states) {
-        const rows = await getJson<string[][]>(`${API}/${vintage}/pep/charv?get=POP,YEAR,MONTH&for=county:*&in=state:${st}&key=${key}`).catch(async (e) => {
-          throw await asKeyError(e)
-        })
-        const [head, ...body] = rows
+        const [head, ...body] = await read(`${API}/${vintage}/pep/charv?get=POP,YEAR,MONTH&for=county:*&in=state:${st}&key=${key}`)
         const ix = (n: string) => head.indexOf(n)
         const best = new Map<string, number>()
         for (const r of body) {

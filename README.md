@@ -11,9 +11,12 @@ no server to deploy, only static files.
 ## What it does
 
 1. **Zones.** Read a Shapefile (zipped or its loose files), GeoPackage, GeoJSON, FlatGeobuf, GeoParquet or KML. The layer is checked for its coordinate
-   system, unique IDs, invalid geometry (repaired) and overlaps, and matched to the 2020 Census blocks it covers.
-2. **Year and sources.** Pick a target year from 2013 on. Each source (ACS 5-year, Decennial 2020, Population Estimates,
-   NCES public and private schools, IPEDS) uses that year or its nearest earlier release. Choose how ACS block-group
+   system, unique IDs, invalid geometry (repaired) and overlaps, and matched to the Census blocks it covers.
+2. **Year and sources.** Pick a target year from 2010 on; the years and releases on offer come from the Census API's
+   own catalog. Each source (ACS 5-year, Decennial 2010 or 2020, Population Estimates, NCES public and private schools,
+   IPEDS) uses that year or its nearest earlier release. Blocks and Decennial counts come from the last census before
+   the year (2010 for 2013–2019) unless you pick the other one; ACS releases up to 2019 are on 2010 block groups and
+   later ones on 2020 block groups, and blocks from the other census are placed in them by internal point. Choose how ACS block-group
    estimates are split to zones: by block weights (population, households, housing units) or by area.
 3. **Variables.** Pick from a catalog grouped by topic (population and housing, household segments, employment,
    education, equity), or build your own from any ACS or Decennial table. The builder reads a table's dimensions from
@@ -25,7 +28,7 @@ no server to deploy, only static files.
    `recipe.json`.
 
 A [Census API key](https://api.census.gov/data/key_signup.html) is needed for ACS, Decennial and Population Estimates
-tables. It is sent only to api.census.gov and, if you ask, remembered in this browser. Without a key, 2020 block counts
+tables. It is sent only to api.census.gov and, if you ask, remembered in this browser. Without a key, census block counts
 and the school layers still work. Try it without any data of your own with **Try sample zones** (Salt Lake County
 census tracts).
 
@@ -85,9 +88,9 @@ written without GDAL, how allocation and margins of error are computed, and what
 
 ## Data sources
 
-- [U.S. Census Bureau API](https://www.census.gov/data/developers.html): ACS 5-year, Decennial 2020 (DHC), Population
+- [U.S. Census Bureau API](https://www.census.gov/data/developers.html): ACS 5-year, Decennial 2010 (SF1) and 2020 (DHC), Population
   Estimates
-- [TIGERweb](https://tigerweb.geo.census.gov/): counties, block groups and 2020 block internal points
+- [TIGERweb](https://tigerweb.geo.census.gov/): counties, and 2010 and 2020 block groups and block internal points
 - [NCES](https://nces.ed.gov/): Common Core of Data (public schools), Private School Survey, IPEDS
 
 This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.

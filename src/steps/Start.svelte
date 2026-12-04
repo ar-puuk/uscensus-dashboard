@@ -17,8 +17,8 @@
 
   const SOURCES = [
     { color: '#6AA9E0', name: 'ACS 5-year', geo: 'block group', text: 'Income, vehicles, workers, language, poverty, race and ethnicity, or any other ACS table you build' },
-    { color: '#A9C7E8', name: 'Decennial 2020 DHC', geo: 'block', text: 'Population, group quarters, households by size, housing units; exact block counts' },
-    { color: '#E8B07A', name: 'TIGERweb 2020 blocks', geo: 'block', text: 'Block internal points and counts. Population and housing units work without a key' },
+    { color: '#A9C7E8', name: 'Decennial 2010 · 2020', geo: 'block', text: 'Population, group quarters, households by size, housing units; exact block counts from the last census' },
+    { color: '#E8B07A', name: 'TIGERweb blocks', geo: 'block', text: 'Block internal points and counts for 2010 and 2020. Population and housing units work without a key' },
     { color: '#5BD49B', name: 'NCES CCD · PSS · IPEDS', geo: 'point', text: 'Public K–12 enrollment by grade band and teachers; private schools and colleges counted by location' },
     { color: '#C9A3E8', name: 'Equity, EJScreen method', geo: 'block group', text: 'People of color, low income, limited English, less than high school, unemployment and the demographic index, rebuilt from ACS' },
   ]
@@ -28,7 +28,7 @@
   <main ondragover={(e) => { e.preventDefault(); dragging = true }} ondragleave={() => (dragging = false)} ondrop={onDrop}>
     <div class="hero">
       <div class="head">
-        <span class="pill">ACS · Decennial 2020 · Pop. Estimates · TIGERweb · NCES</span>
+        <span class="pill">ACS · Decennial 2010–2020 · Pop. Estimates · TIGERweb · NCES</span>
         <h1>Bring your zones.<br />Get them back full of data.</h1>
         <p>
           Drop a TAZ or MAZ layer, choose a year, and get the socioeconomic inputs your model needs: apportioned to every zone, checked against
@@ -88,7 +88,7 @@
       <ol class="how">
         <li><span class="mono">01</span><span>Your file is read with DuckDB spatial in this tab. Geometry is validated and reprojected.</span></li>
         <li><span class="mono">02</span><span>Census blocks in your counties are matched to zones by their internal point.</span></li>
-        <li><span class="mono">03</span><span>Block-group ACS estimates are split to blocks by 2020 households (or by area, if you choose); block counts are exact and can be scaled to the target year.</span></li>
+        <li><span class="mono">03</span><span>Block-group ACS estimates are split to blocks by the last census’s households (or by area, if you choose); block counts are exact and can be scaled to the target year.</span></li>
         <li><span class="mono">04</span><span>Totals are checked against the source, then written to GeoPackage, Shapefile, GeoParquet and more.</span></li>
       </ol>
     </div>

@@ -12,14 +12,14 @@
   let layerBusy = $state(false)
   let blocksGj = $state.raw<GeoJSON.FeatureCollection | null>(null)
   let bgsGj = $state.raw<GeoJSON.FeatureCollection | null>(null)
-  let layerToken = -1
+  let layerToken = ''
 
   async function setLayer(l: Layer) {
     layer = l
-    if (layerToken !== app.zonesToken) {
+    if (layerToken !== app.layerToken) {
       blocksGj = null
       bgsGj = null
-      layerToken = app.zonesToken
+      layerToken = app.layerToken
     }
     if (l === 'zones' || (l === 'blocks' && blocksGj) || (l === 'bgs' && bgsGj)) return
     layerBusy = true
@@ -94,7 +94,7 @@
           <span><i class="pt in"></i>Block internal point in a zone</span>
           <span><i class="pt out"></i>Outside every zone</span>
         {:else}
-          <span><i class="ln"></i>2020 block group</span>
+          <span><i class="ln"></i>{app.plan.acsGeo ?? app.census} block group</span>
         {/if}
       </div>
     {/if}
@@ -109,7 +109,7 @@
             <dd>{stat.county}</dd>
             <dt>Blocks touched</dt>
             <dd class="num">{fmtNum(stat.blocks)} · {stat.bgs} BG{stat.bgs === 1 ? '' : 's'}</dd>
-            <dt>2020 population</dt>
+            <dt>{app.census} population</dt>
             <dd class="num">{fmtNum(stat.pop)}</dd>
           {:else if app.geo}
             <dt>Blocks touched</dt>
@@ -180,7 +180,7 @@
           <li>
             {#if app.geo}
               <span class="ok"><Icon name="check" size={15} /></span>
-              <span class="f">2020 blocks matched<small>{app.geo.counties.map((c) => c.name).join(', ')}</small></span>
+              <span class="f">{app.census} blocks matched<small>{app.geo.counties.map((c) => c.name).join(', ')}</small></span>
               <span class="mono v">{fmtNum(app.geo.blocksInZones)} / {fmtNum(app.geo.blocks)}</span>
             {:else if app.geoError}
               <span class="warn"><Icon name="alert" size={15} /></span>
@@ -188,7 +188,7 @@
               <button class="lnk" type="button" onclick={() => app.readGeography()}>Retry</button>
             {:else}
               <span class="spin"></span>
-              <span class="f">Reading 2020 blocks<small>{app.geoStage || 'Starting'} · runs in the background</small></span>
+              <span class="f">Reading {app.census} blocks<small>{app.geoStage || 'Starting'} · runs in the background</small></span>
             {/if}
           </li>
           {#if app.geo && app.zoneStats.size < z.count}

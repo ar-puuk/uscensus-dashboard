@@ -5,8 +5,11 @@
   import { NCES_YEARS, pointLayerYear, schoolYearFor, schoolYearLabel } from '../lib/nces'
   import type { Allocation } from '../lib/types'
 
-  const years = $derived(Array.from({ length: app.latestYear - 2013 + 1 }, (_, i) => 2013 + i))
-  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+  const years = $derived(app.years)
+  const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+  const rel = $derived(app.releases)
+  const plan = $derived(app.plan)
+  const decName = (c: number) => (c >= 2020 ? 'DHC' : 'SF1')
 
   /** Selected definitions per source switch (whether or not the switch is on). */
   const selectedBySource = $derived.by(() => {
@@ -21,7 +24,10 @@
   interface Row {
     name: string
     geo: string
+    /** Releases usable here. */
     avail: number[]
+    /** Releases published on the API but not at the geography the app needs (shown hatched). */
+    partial?: number[]
     used: number | null
     /** Switchable source id, 'pep' for the Population Estimates option, or null for planned rows. */
     id: SourceId | 'pep' | null
@@ -29,40 +35,52 @@
   }
   const groups = $derived.by((): { name: string; rows: Row[] }[] => {
     const y = app.year
-    const pepOn = app.options.pep && y > 2020
+    const last = app.latestYear
     return [
       {
         name: 'Core',
         rows: [
-          { name: 'ACS 5-year', geo: 'block group', avail: range(2013, app.latestYear), used: Math.min(y, app.latestYear), id: 'acs5' },
-          { name: 'Decennial 2020', geo: 'block · DHC', avail: [2020], used: 2020, id: 'dec2020' },
-          { name: 'Pop. Estimates', geo: 'county control', avail: range(2021, app.latestYear), used: pepOn ? Math.min(y, app.latestYear) : null, id: 'pep' },
-          { name: 'Decennial 2010', geo: 'block · SF1', avail: [2010], used: null, id: null, reason: '2010 blocks need their own crosswalk to 2020 zones' },
+          {
+            name: 'ACS 5-year',
+            geo: plan.acs ? `${plan.acsGeo} block groups` : `tract only in ${y}`,
+            avail: rel.acs.filter((a) => a.bg).map((a) => a.year),
+            partial: rel.acs.filter((a) => !a.bg).map((a) => a.year),
+            used: plan.acs,
+            id: 'acs5',
+          },
+          { name: 'Decennial census', geo: `block · ${app.census} ${decName(app.census)}`, avail: rel.censuses, used: app.census, id: 'dec' },
+          {
+            name: 'Pop. Estimates',
+            geo: app.pepYear ? `county · from ${app.census}` : y > app.census ? `none from ${app.census} to ${y}` : y < app.census ? `forward from ${app.census} only` : 'not needed in a census year',
+            avail: rel.pep[app.census] ?? [],
+            used: app.options.pep ? app.pepYear : null,
+            id: 'pep',
+          },
         ],
       },
       {
         name: 'Jobs & commute',
         rows: [
-          { name: 'LODES 8', geo: '2020 blocks', avail: range(2013, Math.min(app.latestYear, 2023)), used: null, id: null, reason: 'LEHD’s file server blocks browser downloads; needs a relay' },
-          { name: 'Business Patterns', geo: 'county · ZIP', avail: range(2013, Math.min(app.latestYear, 2023)), used: null, id: null, reason: 'Planned' },
-          { name: 'CTPP', geo: 'tract · own key', avail: [2016, 2021].filter((x) => x >= 2013), used: null, id: null, reason: 'Needs a separate AASHTO key; planned' },
+          { name: 'LODES 8', geo: '2020 blocks', avail: range(2010, Math.min(last, 2022)), used: null, id: null, reason: 'Planned: LEHD’s file server blocks browser downloads, so it needs a relay' },
+          { name: 'Business Patterns', geo: 'county · ZIP', avail: range(2010, Math.min(last, 2023)), used: null, id: null, reason: 'Planned' },
+          { name: 'CTPP', geo: 'tract · TAZ · own key', avail: [2016, 2021], used: null, id: null, reason: 'Planned: needs a separate AASHTO key' },
         ],
       },
       {
         name: 'Education',
         rows: [
-          { name: 'NCES CCD', geo: 'public school', avail: NCES_YEARS.filter((x) => x <= app.latestYear + 1), used: schoolYearFor(y), id: 'nces-public' },
+          { name: 'NCES CCD', geo: 'public school', avail: NCES_YEARS.filter((x) => x <= last + 1), used: schoolYearFor(y), id: 'nces-public' },
           { name: 'NCES PSS', geo: 'private school', avail: [2016, 2018, 2020, 2022, 2024], used: pointLayerYear('private', y), id: 'nces-private' },
-          { name: 'IPEDS', geo: 'campus', avail: range(2021, app.latestYear + 1), used: pointLayerYear('college', y), id: 'nces-college' },
+          { name: 'IPEDS', geo: 'campus', avail: range(2021, last + 1), used: pointLayerYear('college', y), id: 'nces-college' },
         ],
       },
       {
         name: 'Equity',
         rows: [
-          { name: 'EJScreen method', geo: 'recomputed from ACS', avail: range(2013, app.latestYear), used: Math.min(y, app.latestYear), id: 'acs5', reason: 'Follows the ACS switch' },
-          { name: 'CEJST 2.0', geo: 'tract · archived', avail: [2022, 2024], used: null, id: null, reason: 'Archived after 2025; frozen copy not bundled yet' },
-          { name: 'EJScreen 2.3', geo: 'block group · archived', avail: range(2015, 2024), used: null, id: null, reason: 'Archived after 2025; frozen copy not bundled yet' },
-          { name: 'USDOT ETC', geo: 'tract · archived', avail: [2023], used: null, id: null, reason: 'Archived; planned' },
+          { name: 'EJScreen method', geo: 'recomputed from ACS', avail: rel.acs.filter((a) => a.bg).map((a) => a.year), used: plan.acs, id: 'acs5', reason: 'Follows the ACS switch' },
+          { name: 'CEJST 2.0', geo: 'tract · archived', avail: [2022, 2024], used: null, id: null, reason: 'Planned: archived after 2025; frozen copy not bundled yet' },
+          { name: 'EJScreen 2.3', geo: 'block group · archived', avail: range(2015, 2024), used: null, id: null, reason: 'Planned: archived after 2025; frozen copy not bundled yet' },
+          { name: 'USDOT ETC', geo: 'tract · archived', avail: [2023], used: null, id: null, reason: 'Planned: archived' },
         ],
       },
     ]
@@ -77,17 +95,20 @@
   }
 
 
-  const ALLOC: { id: Allocation | 'dasy'; name: string; text: string; flow: string; badge?: string; disabled?: boolean }[] = [
-    { id: 'block', name: 'Block-weighted', badge: 'Recommended', text: 'Block-group estimates are split to 2020 blocks by each variable’s weight, and each block joins the zone that holds its internal point.', flow: 'BG → block point → zone' },
+  const ALLOC = $derived<{ id: Allocation | 'dasy'; name: string; text: string; flow: string; badge?: string; disabled?: boolean }[]>([
+    { id: 'block', name: 'Block-weighted', badge: 'Recommended', text: `Block-group estimates are split to ${app.census} blocks by each variable’s weight (${app.census} households, population or housing units), and each block joins the zone that holds its internal point.`, flow: 'BG → block point → zone' },
     { id: 'area', name: 'Area-weighted', text: 'Split by the share of block-group area inside each zone. Simple, but spreads people into parks, lakes and industrial land.', flow: 'BG polygon ∩ zone' },
     { id: 'dasy', name: 'Dasymetric', badge: 'Planned', text: 'Block weights refined with NLCD developed land, for zones that split large rural blocks.', flow: 'block × land cover → zone', disabled: true },
-  ]
+  ])
 
   // What a run will request, for the counties the zones cover.
   const nCounties = $derived(app.geo?.counties.length ?? 0)
   const chosen = $derived(app.chosen)
   const acsDefs = $derived(chosen.filter((d) => d.dataset === 'acs5'))
-  const decDefs = $derived(chosen.filter((d) => d.dataset === 'dec2020'))
+  const decDefs = $derived(chosen.filter((d) => d.dataset === 'dec'))
+  const pepOn = $derived(app.options.pep && !!app.pepYear)
+  const crossBlocks = $derived(!!plan.acsGeo && plan.acsGeo !== app.census)
+  const chooseCensus = (c: number) => (app.options.census = c === app.defaultCensus ? 'last' : c)
   const varCount = (ds: typeof chosen) => new Set(ds.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v)))).size
   const reqs = (ds: typeof chosen) => nCounties * Math.max(1, Math.ceil(varCount(ds) / 48))
   const tables = (ds: typeof chosen) => new Set(ds.map((d) => d.table)).size
@@ -121,6 +142,7 @@
             <span><i class="c exact"></i>Exact year</span>
             <span><i class="c near"></i>Nearest release used</span>
             <span><i class="c av"></i>Published</span>
+            <span><i class="c part"></i>Published, not by block group</span>
           </div>
         </div>
         <div class="mx scroll" style:--n={years.length}>
@@ -136,10 +158,10 @@
                 role="switch"
                 aria-checked={on}
                 aria-label="Use {r.name}"
-                disabled={r.id === null || (r.reason === 'Follows the ACS switch')}
+                disabled={r.id === null || r.reason === 'Follows the ACS switch' || (r.id === 'pep' && !app.pepYear)}
                 title={r.reason ?? ''}
                 onclick={() => toggle(r)}><span></span></button>
-              <span class="rn" class:off={!on}>
+              <span class="rn" class:off={!on} class:planned={r.id === null}>
                 <span>{r.name}{#if r.id && r.id !== 'pep' && selectedBySource.get(r.id)}<b class="mono">{selectedBySource.get(r.id)}</b>{/if}</span>
                 <small class="mono" title={r.reason ?? ''}>{r.id === null ? r.reason : r.geo}</small>
               </span>
@@ -149,7 +171,10 @@
                   class:exact={on && r.used === y && y === app.year}
                   class:near={on && r.used === y && y !== app.year}
                   class:av={r.avail.includes(y) && !(on && r.used === y)}
+                  class:part={!!r.partial?.includes(y)}
                   class:dim={!on}
+                  class:planned={r.id === null}
+                  title={r.partial?.includes(y) ? `${r.name} ${y}: on the API by tract, not by block group` : undefined}
                 ></span>
               {/each}
             {/each}
@@ -157,10 +182,31 @@
         </div>
       </section>
       <p class="fine">
-        ACS {app.year} is the {app.year - 4}–{app.year} five-year release. NCES school years are named by their spring ({schoolYearLabel(schoolYearFor(app.year))} for
-        {app.year}). Population Estimates scale 2020 block counts to the target year by county growth. Switching a source off skips its variables without
-        unselecting them.
+        {#if plan.acs}ACS {plan.acs} is the {plan.acs - 4}–{plan.acs} five-year release{plan.acs < app.year ? `, the latest before ${app.year}` : ''}, published for {plan.acsGeo} block groups.{:else}No ACS 5-year release with block groups covers {app.year}, so ACS variables are skipped.{/if}
+        NCES school years are named by their spring ({schoolYearLabel(schoolYearFor(app.year))} for {app.year}). Population Estimates scale {app.census} block counts to
+        the target year by county growth. Releases come from the Census API’s own catalog{rel.checked ? `, read ${new Date(rel.checked).toLocaleDateString()}` : ''}. Switching a
+        source off skips its variables without unselecting them.
       </p>
+
+      <section class="alloc">
+        <h2>Census blocks</h2>
+        <p class="sub">
+          Every number reaches a zone through census blocks: each block joins the zone that holds its internal point, and the blocks’ population, households
+          and housing units split ACS block groups. Decennial counts come from the same census.
+        </p>
+        <div class="acards two" role="radiogroup" aria-label="Census blocks">
+          {#each rel.censuses as c}
+            <button type="button" role="radio" class="acard card" aria-checked={app.census === c} class:on={app.census === c} onclick={() => chooseCensus(c)}>
+              <span class="at">{c} Census<span class="badge" class:accent={c === app.defaultCensus}>{c === app.defaultCensus ? `${c === app.year ? `Census of ${c}` : `Last before ${app.year}`} · default` : decName(c)}</span></span>
+              <span class="ad">
+                {c} blocks and their counts{c >= 2020 ? ' (DHC)' : ' (SF1)'}.
+                {#if plan.acsGeo && plan.acsGeo !== c}ACS {plan.acs} is on {plan.acsGeo} block groups, so each {c} block is placed in the block group that holds its internal point.{:else if plan.acsGeo}Same geography as ACS {plan.acs}: blocks nest in its block groups.{/if}
+              </span>
+              <span class="af mono">{c} block → {plan.acsGeo ?? c} BG → zone</span>
+            </button>
+          {/each}
+        </div>
+      </section>
 
       <section class="alloc">
         <h2>Allocation to zones</h2>
@@ -181,7 +227,7 @@
             </button>
           {/each}
         </div>
-        <p class="fine">Applies to ACS block-group estimates. Decennial and TIGERweb counts are exact block counts either way; schools are points.</p>
+        <p class="fine">Applies to ACS block-group estimates. Decennial and TIGERweb counts are exact {app.census} block counts either way; schools are points.</p>
       </section>
 
     </div>
@@ -215,7 +261,7 @@
         {/if}
         <label class="rem"><input class="check" type="checkbox" bind:checked={app.rememberKey} />Remember on this device</label>
         <a class="klink" href={KEY_SIGNUP} target="_blank" rel="noreferrer">Don’t have one? Request a free key <Icon name="ext" size={13} /></a>
-        <p class="kfine">Also used for Population Estimates.{app.hasKey ? '' : ' Without a key, 2020 block counts and the NCES layers still run; ACS and Decennial tables are skipped.'}</p>
+        <p class="kfine">Also used for Population Estimates.{app.hasKey ? '' : ` Without a key, ${app.census} block counts and the NCES layers still run; ACS and Decennial tables are skipped.`}</p>
       </section>
       <section class="keycard plain">
         <div class="kh">
@@ -236,24 +282,24 @@
       </div>
       <ul class="reqs">
         <li class:off={!acsDefs.length}>
-          <span class="rn2">ACS 5-year {Math.min(app.year, app.latestYear) - 4}–{Math.min(app.year, app.latestYear)}<small class="mono">api.census.gov · {tables(acsDefs)} {tables(acsDefs) === 1 ? 'table' : 'tables'} · {varCount(acsDefs)} lines{nCounties && acsDefs.length ? ` · ${reqs(acsDefs)} ${reqs(acsDefs) === 1 ? 'request' : 'requests'}` : ''}</small></span>
-          {#if !acsDefs.length}<span class="badge">Not used</span>{:else if !app.hasKey}<span class="badge warn">Needs key</span>{:else}<span class="badge ok">Ready</span>{/if}
+          <span class="rn2">{plan.acs ? `ACS 5-year ${plan.acs - 4}–${plan.acs}` : 'ACS 5-year'}<small class="mono">api.census.gov · {tables(acsDefs)} {tables(acsDefs) === 1 ? 'table' : 'tables'} · {varCount(acsDefs)} lines{nCounties && acsDefs.length ? ` · ${reqs(acsDefs)} ${reqs(acsDefs) === 1 ? 'request' : 'requests'}` : ''}</small></span>
+          {#if !acsDefs.length}<span class="badge">Not used</span>{:else if !plan.acs}<span class="badge warn">No release</span>{:else if !app.hasKey}<span class="badge warn">Needs key</span>{:else}<span class="badge ok">Ready</span>{/if}
         </li>
         <li class:off={!decDefs.length}>
-          <span class="rn2">Decennial 2020 DHC<small class="mono">api.census.gov · {tables(decDefs)} {tables(decDefs) === 1 ? 'table' : 'tables'} · block{nCounties && decDefs.length ? ` · ${reqs(decDefs)} ${reqs(decDefs) === 1 ? 'request' : 'requests'}` : ''}</small></span>
+          <span class="rn2">Decennial {app.census} {decName(app.census)}<small class="mono">api.census.gov · {tables(decDefs)} {tables(decDefs) === 1 ? 'table' : 'tables'} · block{nCounties && decDefs.length ? ` · ${reqs(decDefs)} ${reqs(decDefs) === 1 ? 'request' : 'requests'}` : ''}</small></span>
           {#if !decDefs.length}<span class="badge">Not used</span>{:else if !app.hasKey}<span class="badge warn">Needs key</span>{:else}<span class="badge ok">Ready</span>{/if}
         </li>
-        <li class:off={!(app.options.pep && app.year > 2020)}>
-          <span class="rn2">Population Estimates<small class="mono">api.census.gov · county totals</small></span>
-          {#if !(app.options.pep && app.year > 2020)}<span class="badge">Off</span>{:else if !app.hasKey}<span class="badge warn">Needs key</span>{:else}<span class="badge ok">Ready</span>{/if}
+        <li class:off={!pepOn}>
+          <span class="rn2">Population Estimates<small class="mono">api.census.gov · county totals{pepOn ? ` · ${app.census} → July ${app.pepYear}` : ''}</small></span>
+          {#if !pepOn}<span class="badge">Off</span>{:else if !app.hasKey}<span class="badge warn">Needs key</span>{:else}<span class="badge ok">Ready</span>{/if}
         </li>
         <li>
-          <span class="rn2">Block internal points<small class="mono">tigerweb.geo.census.gov · {app.geo ? `${fmtNum(app.geo.blocks)} points` : 'whole counties'}</small></span>
+          <span class="rn2">{app.census} block internal points<small class="mono">tigerweb.geo.census.gov · {app.geo ? `${fmtNum(app.geo.blocks)} points` : 'whole counties'}</small></span>
           {#if app.geo}<span class="badge ok">Fetched</span>{:else if app.geoBusy}<span class="badge">Reading…</span>{:else}<span class="badge ok">Ready</span>{/if}
         </li>
-        {#if app.options.allocation === 'area' && acsDefs.length}
+        {#if (app.options.allocation === 'area' || crossBlocks) && acsDefs.length && plan.acsGeo}
           <li>
-            <span class="rn2">Block-group outlines<small class="mono">tigerweb.geo.census.gov · {nCounties || '–'} counties</small></span>
+            <span class="rn2">{plan.acsGeo} block-group outlines<small class="mono">tigerweb.geo.census.gov · {nCounties || '–'} counties</small></span>
             <span class="badge ok">Ready</span>
           </li>
         {/if}
@@ -332,7 +378,7 @@
   }
   .years button {
     height: 32px;
-    padding: 0 13px;
+    padding: 0 9px;
     font-family: var(--mono);
     font-size: 13px;
     color: var(--muted);
@@ -443,6 +489,25 @@
   }
   .c.av.dim {
     opacity: 0.5;
+  }
+  .c.part {
+    box-shadow: inset 0 0 0 1px var(--line);
+    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted2) 30%, transparent) 0 2px, transparent 2px 5px);
+  }
+  .c.planned {
+    opacity: 0.4;
+  }
+  .rn.planned {
+    opacity: 0.5;
+  }
+  .sub {
+    margin: -4px 0 0;
+    font-size: 13px;
+    color: var(--muted2);
+    line-height: 1.5;
+  }
+  .acards.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .c.exact {
     background: var(--accent);

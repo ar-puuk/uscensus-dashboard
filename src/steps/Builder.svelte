@@ -2,15 +2,18 @@
   import { onDestroy, onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { app, fmtNum } from '../lib/state.svelte'
-  import { previewDef, type PreviewResult } from '../lib/pipeline'
-  import { acsPath, DEC_PATH, groupVariables, listGroups, type CensusGroup } from '../lib/census'
+  import { decInCensus, previewDef, type PreviewResult } from '../lib/pipeline'
+  import { acsPath, decPath, groupVariables, listGroups, type CensusGroup } from '../lib/census'
   import { binValues, buildColumns, buildDef, defaultRules, isComplete, parseTable, type ParsedTable } from '../lib/builder'
   import type { DimRule, ExtraLines, VariableDef, Weight } from '../lib/types'
 
-  const editing = app.editing
-  type Ds = 'acs5' | 'dec2020'
-  let dataset = $state<Ds>(editing?.dataset === 'dec2020' ? 'dec2020' : 'acs5')
-  let groups = $state<Record<Ds, CensusGroup[] | null>>({ acs5: null, dec2020: null })
+  type Ds = 'acs5' | 'dec'
+  // Decennial tables come from the census the run uses; a variable built from the other census opens in its own.
+  const editingRaw = app.editing
+  const decCensus = editingRaw?.dataset === 'dec' && !decInCensus(editingRaw, app.census) ? (editingRaw.census ?? 2020) : app.census
+  const editing = editingRaw?.dataset === 'dec' ? (decInCensus(editingRaw, decCensus) ?? editingRaw) : editingRaw
+  let dataset = $state<Ds>(editing?.dataset === 'dec' ? 'dec' : 'acs5')
+  let groups = $state<Record<Ds, CensusGroup[] | null>>({ acs5: null, dec: null })
   let q = $state('')
   let suggestOpen = $state(false)
   let loading = $state(false)
@@ -45,16 +48,26 @@
       ['B25034', 'Year structure built'],
       ['B23025', 'Employment status'],
     ],
-    dec2020: [
-      ['P12', 'Sex by age'],
-      ['H9', 'Household size'],
-      ['H4', 'Tenure'],
-      ['P5', 'Hispanic or Latino by race'],
-      ['P16', 'Household type'],
-    ],
+    dec:
+      decCensus >= 2020
+        ? [
+            ['P12', 'Sex by age'],
+            ['H9', 'Household size'],
+            ['H4', 'Tenure'],
+            ['P5', 'Hispanic or Latino by race'],
+            ['P16', 'Household type'],
+          ]
+        : [
+            ['P12', 'Sex by age'],
+            ['H13', 'Household size'],
+            ['H4', 'Tenure'],
+            ['P5', 'Hispanic or Latino by race'],
+            ['P18', 'Household type'],
+          ],
   }
 
-  const path = (d: Ds) => (d === 'acs5' ? acsPath(app.year) : DEC_PATH)
+  const acsYear = app.plan.acs ?? app.latestYear
+  const path = (d: Ds) => (d === 'acs5' ? acsPath(acsYear) : decPath(decCensus))
 
   async function ensureGroups(d: Ds) {
     if (groups[d]) return
@@ -121,7 +134,7 @@
 
   onMount(() => {
     ensureGroups(dataset)
-    if (editing && (editing.dataset === 'acs5' || editing.dataset === 'dec2020')) load(editing.table, editing)
+    if (editing && (editing.dataset === 'acs5' || editing.dataset === 'dec')) load(editing.table, editing)
   })
 
   function switchDataset(d: Ds) {
@@ -180,7 +193,7 @@
 
   const recipe = $derived(
     table
-      ? { dataset, table: table.table, rules, prefix, total, names, weight: dataset === 'acs5' ? weight : undefined, shares, moe: dataset === 'acs5' && moe, extra }
+      ? { dataset, ...(dataset === 'dec' ? { census: decCensus } : {}), table: table.table, rules, prefix, total, names, weight: dataset === 'acs5' ? weight : undefined, shares, moe: dataset === 'acs5' && moe, extra }
       : null,
   )
   const generated = $derived(table && recipe ? buildColumns(table, { ...recipe, names: {} }) : [])
@@ -311,7 +324,7 @@
       previewBusy = true
       previewErr = ''
       try {
-        const def = { id: 'preview', label, group: '', dataset, table: table!.table, weight: dataset === 'acs5' ? weight : 'population', columns: $state.snapshot(columns) } as VariableDef
+        const def = { id: 'preview', label, group: '', dataset, ...(dataset === 'dec' ? { census: decCensus } : {}), table: table!.table, weight: dataset === 'acs5' ? weight : 'population', columns: $state.snapshot(columns) } as VariableDef
         const res = await previewDef({
           def,
           lines: [...table!.leaves.map((l) => l.v), ...(table!.total ? [table!.total] : [])],
@@ -321,6 +334,7 @@
           year: app.year,
           idField: app.idField,
           allocation: app.options.allocation,
+          census: app.options.census,
         })
         if (seq === previewSeq) preview = res
       } catch (e) {
@@ -347,7 +361,7 @@
       <div class="pick">
         <div class="seg" role="group" aria-label="Dataset">
           <button type="button" aria-pressed={dataset === 'acs5'} onclick={() => switchDataset('acs5')}>ACS 5-year</button>
-          <button type="button" aria-pressed={dataset === 'dec2020'} onclick={() => switchDataset('dec2020')}>Decennial 2020</button>
+          <button type="button" aria-pressed={dataset === 'dec'} onclick={() => switchDataset('dec')}>Decennial {decCensus}</button>
           <button type="button" disabled title="LEHD downloads need a relay; planned">LODES</button>
           <button type="button" disabled title="Needs a CTPP key; planned">CTPP</button>
         </div>
@@ -559,9 +573,9 @@
         <label class="fld">
           Split block groups to blocks by
           <select class="select" bind:value={weight}>
-            <option value="households">Households · Decennial 2020</option>
-            <option value="population">Population · Decennial 2020</option>
-            <option value="housing">Housing units · Decennial 2020</option>
+            <option value="households">Households · Decennial {app.census}</option>
+            <option value="population">Population · Decennial {app.census}</option>
+            <option value="housing">Housing units · Decennial {app.census}</option>
             <option value="area">Land area</option>
           </select>
           <small>Use population for person tables (age, poverty, race); households for household tables.</small>

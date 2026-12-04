@@ -105,10 +105,10 @@ function datasetLabel(d: VariableDef, run: RunResult): string {
   switch (d.dataset) {
     case 'acs5':
       return run.vintages.acs ? `ACS 5-year ${run.vintages.acs - 4}–${run.vintages.acs}` : 'ACS 5-year'
-    case 'dec2020':
-      return '2020 Census DHC'
+    case 'dec':
+      return `${run.census} Census ${run.census >= 2020 ? 'DHC' : 'SF1'}`
     case 'tiger':
-      return '2020 Census (TIGERweb block counts)'
+      return `${run.census} Census (TIGERweb block counts)`
     case 'nces':
       if (d.table.includes('PRIVATE')) return `NCES private schools ${run.vintages.private ?? ''}`.trim()
       if (d.table.includes('POSTSECONDARY')) return `NCES postsecondary institutions ${run.vintages.college ?? ''}`.trim()
@@ -121,12 +121,12 @@ function methodLabel(d: VariableDef, run: RunResult): string {
     case 'acs5':
       return run.allocation === 'area'
         ? 'Block-group estimate split by the share of the block group’s area inside the zone'
-        : `Block-group estimate split to 2020 blocks by ${d.weight}, summed by block internal point`
-    case 'dec2020':
+        : `Block-group estimate split to ${run.census} blocks by ${run.census} ${d.weight}, summed by block internal point`
+    case 'dec':
     case 'tiger':
       return run.vintages.pep
-        ? `2020 block counts summed by block internal point, scaled by county growth (Population Estimates ${run.vintages.pep})`
-        : 'Exact 2020 block counts, summed by block internal point'
+        ? `${run.census} block counts summed by block internal point, scaled by county growth (Population Estimates ${run.vintages.pep})`
+        : `Exact ${run.census} block counts, summed by block internal point`
     case 'nces':
       return 'Sum over school locations inside the zone'
   }
@@ -189,18 +189,19 @@ function methodsMd(ctx: ExportContext, fields: ExportedField[], crsLabel: string
     '',
     '## Sources',
     '',
-    ...(r.vintages.dec ? [`- 2020 Census Demographic and Housing Characteristics (DHC), block level, Census API.`] : []),
+    ...(r.vintages.dec ? [r.census >= 2020 ? `- 2020 Census Demographic and Housing Characteristics (DHC), block level, Census API.` : `- ${r.census} Census Summary File 1 (SF1), block level, Census API.`] : []),
     ...(r.vintages.acs ? [`- American Community Survey 5-year estimates ${r.vintages.acs - 4}–${r.vintages.acs}, block-group level, Census API.`] : []),
-    ...(ctx.defs.some((d) => d.dataset === 'tiger') ? ['- 2020 Census block population and housing-unit counts (TIGERweb).'] : []),
+    ...(ctx.defs.some((d) => d.dataset === 'tiger') ? [`- ${r.census} Census block population and housing-unit counts (TIGERweb).`] : []),
     ...(r.vintages.nces ? [`- NCES EDGE public school locations and enrollment, school year ${r.vintages.nces}.`] : []),
     ...(r.vintages.private ? [`- NCES Private School Survey locations, school year ${r.vintages.private} (counts of schools).`] : []),
     ...(r.vintages.college ? [`- NCES IPEDS postsecondary institution locations, ${r.vintages.college} (counts of institutions).`] : []),
-    ...(r.vintages.pep ? [`- Census Bureau Population Estimates, county totals (${r.vintages.pep}), to bring 2020 counts to ${ctx.year}.`] : []),
-    `- 2020 Census block internal points (TIGERweb) for ${r.counties.map((c) => c.name).join(', ')}.`,
+    ...(r.vintages.pep ? [`- Census Bureau Population Estimates, county totals (${r.vintages.pep}), to bring ${r.census} counts to ${ctx.year}.`] : []),
+    `- ${r.census} Census block internal points (TIGERweb) for ${r.counties.map((c) => c.name).join(', ')}.`,
+    ...(r.vintages.acs && Math.floor(r.vintages.acs / 10) * 10 !== r.census ? [`- ${Math.floor(r.vintages.acs / 10) * 10} block-group outlines (TIGERweb), to place ${r.census} blocks in the ACS block groups.`] : []),
     '',
     '## How values reach zones',
     '',
-    '1. Every 2020 census block in the counties above is placed in the zone that contains its internal point.',
+    `1. Every ${r.census} census block in the counties above is placed in the zone that contains its internal point.`,
     '2. Decennial and TIGERweb block counts are summed as they are; they are exact.',
     ...(r.allocation === 'area'
       ? [
@@ -209,11 +210,14 @@ function methodsMd(ctx: ExportContext, fields: ExportedField[], crsLabel: string
         ]
       : [
           '3. ACS block-group estimates are split to their blocks in proportion to each block’s share of the group’s',
-          '   weight (2020 households unless the variable says otherwise), then summed to zones. Splitting assumes the',
+          `   weight (${r.census} households unless the variable says otherwise), then summed to zones. Splitting assumes the`,
           '   characteristic is spread like the weight within a block group; small zones inherit ACS margins of error.',
+          ...(r.vintages.acs && Math.floor(r.vintages.acs / 10) * 10 !== r.census
+            ? [`   ACS ${r.vintages.acs} is published for ${Math.floor(r.vintages.acs / 10) * 10} block groups, so each ${r.census} block was first placed in the block group that holds its internal point.`]
+            : []),
         ]),
     '4. Schools and colleges are counted in the zone that contains their location.',
-    ...(r.vintages.pep ? [`5. 2020 counts are multiplied by their county’s population growth from April 2020 to ${r.vintages.pep}.`] : []),
+    ...(r.vintages.pep ? [`5. ${r.census} counts are multiplied by their county’s population growth from April ${r.census} to ${r.vintages.pep}.`] : []),
     ...(r.extras?.some((e) => e.kind === 'moe')
       ? ['', 'Margins of error (90%) for ACS columns are approximated as the root of the summed squares of each block group’s MOE times the zone’s share of that block group (ACS handbook, formula 1). They ignore covariance, so treat them as indicative.']
       : []),

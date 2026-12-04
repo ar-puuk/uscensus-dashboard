@@ -302,10 +302,11 @@ export function isComplete(t: ParsedTable, rules: DimRule[]): boolean {
 export function buildDef(t: ParsedTable, recipe: BuilderRecipe, label?: string): VariableDef {
   const columns = buildColumns(t, recipe)
   return {
-    id: `custom_${recipe.dataset}_${t.table}_${safe(recipe.prefix)}`.toLowerCase(),
+    id: `custom_${recipe.dataset === 'dec' ? `dec${recipe.census ?? 2020}` : recipe.dataset}_${t.table}_${safe(recipe.prefix)}`.toLowerCase(),
     label: label || t.concept || t.table,
     group: 'My variables',
     dataset: recipe.dataset,
+    ...(recipe.dataset === 'dec' ? { census: recipe.census ?? 2020 } : {}),
     table: t.table,
     weight: recipe.dataset === 'acs5' ? (recipe.weight ?? 'households') : 'population',
     columns,
@@ -322,10 +323,22 @@ export function buildDef(t: ParsedTable, recipe: BuilderRecipe, label?: string):
 
 const STORE = 'zds.myVariables'
 
+/** Definitions saved before Decennial data followed the census year said 'dec2020'; they use 2020 codes. */
+export function migrateDef(d: VariableDef): VariableDef {
+  const old = (x: { dataset: string }) => x.dataset === 'dec2020'
+  if (!old(d) && !(d.recipe && old(d.recipe))) return d
+  return {
+    ...d,
+    dataset: old(d) ? 'dec' : d.dataset,
+    census: old(d) ? 2020 : d.census,
+    recipe: d.recipe && old(d.recipe) ? { ...d.recipe, dataset: 'dec', census: 2020 } : d.recipe,
+  }
+}
+
 export function loadMine(): VariableDef[] {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? '[]')
-    return Array.isArray(raw) ? raw : []
+    return Array.isArray(raw) ? raw.map(migrateDef) : []
   } catch {
     return []
   }

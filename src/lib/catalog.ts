@@ -8,37 +8,51 @@ const range = (table: string, from: number, to: number, suffix: string) => {
 }
 const col = (name: string, label: string, terms: Term[]): OutColumn => ({ name, label, terms })
 
+/** The same columns in the 2010 SF1 codes (Decennial entries are written in 2020 DHC codes). */
+const sf1 = (table: string, ...columns: OutColumn[]) => ({ 2010: { table, columns } })
+
 /**
  * The curated starting catalog. Every code here was checked against the Census API metadata
- * (2020 DHC and 2024 ACS 5-year). Users can switch any entry off, open it in the builder, or add their own.
+ * (2020 DHC, 2010 SF1 and 2024 ACS 5-year). Users can switch any entry off, open it in the builder, or add their own.
  */
 export const CATALOG: VariableDef[] = [
-  // Population & housing: Decennial 2020 blocks, counted exactly
+  // Population & housing: Decennial census blocks (2010 or 2020), counted exactly
   {
-    id: 'pop', label: 'Total population', group: 'Population & housing', dataset: 'dec2020', table: 'P1', weight: 'population',
+    id: 'pop', label: 'Total population', group: 'Population & housing', dataset: 'dec', table: 'P1', weight: 'population',
     columns: [col('TOTPOP', 'Total population', t('P1_001N'))],
+    byCensus: sf1('P1', col('TOTPOP', 'Total population', t('P001001'))),
   },
   {
-    id: 'gq', label: 'Group quarters and household population', group: 'Population & housing', dataset: 'dec2020', table: 'P18', weight: 'population',
+    id: 'gq', label: 'Group quarters and household population', group: 'Population & housing', dataset: 'dec', table: 'P18', weight: 'population',
     columns: [col('GQPOP', 'Group quarters population', t('P18_001N')), col('HHPOP', 'Household population', t('P1_001N', '-P18_001N'))],
+    byCensus: sf1('P42', col('GQPOP', 'Group quarters population', t('P042001')), col('HHPOP', 'Household population', t('P001001', '-P042001'))),
   },
   {
-    id: 'hh', label: 'Households', group: 'Population & housing', dataset: 'dec2020', table: 'H9', weight: 'households',
+    id: 'hh', label: 'Households', group: 'Population & housing', dataset: 'dec', table: 'H9', weight: 'households',
     columns: [col('HH', 'Households', t('H9_001N'))],
+    byCensus: sf1('H13', col('HH', 'Households', t('H013001'))),
   },
   {
-    id: 'du', label: 'Dwelling units', group: 'Population & housing', dataset: 'dec2020', table: 'H1', weight: 'housing',
+    id: 'du', label: 'Dwelling units', group: 'Population & housing', dataset: 'dec', table: 'H1', weight: 'housing',
     columns: [col('DU', 'Housing units', t('H1_001N'))],
+    byCensus: sf1('H1', col('DU', 'Housing units', t('H001001'))),
   },
   // Household segments
   {
-    id: 'hhsize', complete: true, label: 'Households by size', group: 'Household segments', dataset: 'dec2020', table: 'H9', weight: 'households',
+    id: 'hhsize', complete: true, label: 'Households by size', group: 'Household segments', dataset: 'dec', table: 'H9', weight: 'households',
     columns: [
       col('HH_1', '1-person households', t('H9_002N')),
       col('HH_2', '2-person households', t('H9_003N')),
       col('HH_3', '3-person households', t('H9_004N')),
       col('HH_4', '4-or-more-person households', t('H9_005N', 'H9_006N', 'H9_007N', 'H9_008N')),
     ],
+    byCensus: sf1(
+      'H13',
+      col('HH_1', '1-person households', t('H013002')),
+      col('HH_2', '2-person households', t('H013003')),
+      col('HH_3', '3-person households', t('H013004')),
+      col('HH_4', '4-or-more-person households', t('H013005', 'H013006', 'H013007', 'H013008')),
+    ),
   },
   {
     id: 'inc', complete: true, label: 'Households by income', group: 'Household segments', dataset: 'acs5', table: 'B19001', weight: 'households',
@@ -141,7 +155,7 @@ export const CATALOG: VariableDef[] = [
   },
 ]
 
-/** Entries that work without a Census key: TIGERweb carries 2020 block population and housing units. */
+/** Entries that work without a Census key: TIGERweb carries each census's block population and housing units. */
 export const KEYLESS: VariableDef[] = [
   {
     id: 'pop_tiger', label: 'Total population', group: 'Population & housing', dataset: 'tiger', table: 'Census Blocks', weight: 'population',

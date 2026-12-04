@@ -1,8 +1,8 @@
 /** Where a variable's numbers come from. */
 export type Dataset =
-  | 'dec2020' // Decennial 2020 DHC, block level, Census API (key)
+  | 'dec' // Decennial census (2010 SF1 or 2020 DHC), block level, Census API (key)
   | 'acs5' // ACS 5-year, block group level, Census API (key)
-  | 'tiger' // TIGERweb 2020 block attributes (POP100, HU100), no key
+  | 'tiger' // TIGERweb block attributes of the census used (POP100, HU100), no key
   | 'nces' // NCES school and college points, no key
 
 /** How block-group numbers are split to blocks. Block-level and point data are never split. */
@@ -43,6 +43,10 @@ export interface VariableDef {
   moe?: boolean
   /** Columns computed from this definition's own columns after summing, e.g. an index. {0} is the first column. */
   derived?: DerivedColumn[]
+  /** Decennial only: the census whose table and line codes `table` and `columns` use (default 2020). */
+  census?: number
+  /** Decennial only: the same variable in another census's codes, e.g. { 2010: { table: 'H13', columns: [...] } }. */
+  byCensus?: Record<number, { table: string; columns: OutColumn[] }>
   custom?: boolean
   note?: string
 }
@@ -73,7 +77,9 @@ export interface DimRule {
 }
 
 export interface BuilderRecipe {
-  dataset: 'acs5' | 'dec2020'
+  dataset: 'acs5' | 'dec'
+  /** Decennial: the census the table was read from. */
+  census?: number
   table: string
   /** One rule per dimension, in the table's order. */
   rules: DimRule[]
@@ -107,8 +113,14 @@ export interface RunOptions {
   moe: boolean
   /** Bucket-round count columns to whole numbers that keep the regional total. */
   integerize: boolean
-  /** Scale Decennial 2020 counts to the target year with county Population Estimates. */
+  /** Scale Decennial counts to the target year with county Population Estimates. */
   pep: boolean
+  /**
+   * Census whose blocks are used: the block points that place data in zones, the population, household and
+   * housing-unit weights that split ACS block groups, and the Decennial counts. 'last' = the last census before
+   * the target year.
+   */
+  census: 'last' | number
 }
 
 export interface CountyRef {

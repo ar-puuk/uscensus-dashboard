@@ -12,14 +12,14 @@
   let blocksGj = $state.raw<GeoJSON.FeatureCollection | null>(null)
   let bgsGj = $state.raw<GeoJSON.FeatureCollection | null>(null)
   let outsideOnly = $state(false)
-  let layerToken = -1
+  let layerToken = ''
   async function setLayer(l: Layer, outside = false) {
     layer = l
     outsideOnly = outside
-    if (layerToken !== app.zonesToken) {
+    if (layerToken !== app.layerToken) {
       blocksGj = null
       bgsGj = null
-      layerToken = app.zonesToken
+      layerToken = app.layerToken
     }
     if (l === 'zones' || (l === 'blocks' && blocksGj) || (l === 'bgs' && bgsGj)) return
     layerBusy = true
@@ -424,8 +424,8 @@
           <h3 class="eyebrow">Sources used</h3>
           <dl class="src">
             {#if r.vintages.acs}<dt>ACS 5-year</dt><dd class="mono">{r.vintages.acs - 4}–{r.vintages.acs}</dd>{/if}
-            {#if r.vintages.dec}<dt>Decennial</dt><dd class="mono">2020 DHC</dd>{/if}
-            <dt>Blocks</dt><dd class="mono">2020 TIGERweb</dd>
+            {#if r.vintages.dec}<dt>Decennial</dt><dd class="mono">{r.census} {r.census >= 2020 ? 'DHC' : 'SF1'}</dd>{/if}
+            <dt>Blocks</dt><dd class="mono">{r.census} TIGERweb</dd>
             {#if r.vintages.nces}<dt>NCES schools</dt><dd class="mono">{r.vintages.nces} · {fmtNum(r.schools)}</dd>{/if}
             {#if r.vintages.private}<dt>Private schools</dt><dd class="mono">{r.vintages.private} · {fmtNum(r.points.find((p) => p.layer.includes('private'))?.n)}</dd>{/if}
             {#if r.vintages.college}<dt>Colleges</dt><dd class="mono">{r.vintages.college} · {fmtNum(r.points.find((p) => p.layer.includes('postsecondary'))?.n)}</dd>{/if}

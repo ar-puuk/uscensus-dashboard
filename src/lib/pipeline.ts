@@ -1,7 +1,8 @@
-import { acsPath, DEC_PATH, fetchSmallArea, latestAcsYear, pepFactors } from './census'
+import { acsPath, decPath, fetchSmallArea, householdsVar, lineVar, pepFactors } from './census'
 import { exec, ident, query, tableFromJson, type Row } from './db'
 import { KeyError, pool } from './fetcher'
 import { layerPoints, pointLayerName, pointLayerYear, publicSchools, schoolYearFor, schoolYearLabel, type PointLayer, type School } from './nces'
+import { acsBgYears, acsFor, acsGeography, censusFor, lastCensus, loadReleases, pepYearFor, type Releases } from './releases'
 import { blockGroupPolygons, blockPoints, countiesFor } from './tiger'
 import type { CountyRef, OutColumn, RunOptions, VariableDef, Weight } from './types'
 
@@ -46,6 +47,8 @@ export interface PartsCheck {
 }
 
 export interface RunResult {
+  /** Census whose blocks were used. */
+  census: number
   counties: CountyRef[]
   blocks: number
   blocksInZones: number
@@ -53,7 +56,7 @@ export interface RunResult {
   /** Points counted per location layer (private schools, colleges). */
   points: { layer: string; n: number }[]
   zonesWithoutBlocks: number
-  vintages: { acs?: number; dec?: number; nces?: string; pep?: string; private?: string; college?: string }
+  vintages: { census?: number; acs?: number; dec?: number; nces?: string; pep?: string; private?: string; college?: string }
   allocation: RunOptions['allocation']
   integerized: boolean
   columns: ColumnQa[]
@@ -91,113 +94,190 @@ async function tableFromRecords(table: string, idCol: string, recs: Map<string, 
 const TIGER_FIELD: Record<string, string> = { POP100: 'pop', HU100: 'hu' }
 const WEIGHTS: Weight[] = ['households', 'population', 'housing', 'area']
 
-// ---------------------------------------------------------------- Geography (read once per upload)
+// ---------------------------------------------------------------- Geography (read once per upload and census)
 
 export interface Geography {
+  /** Census whose blocks these are. */
+  census: number
   counties: CountyRef[]
   blocks: number
   blocksInZones: number
   ms: number
 }
 
-let geo: { key: string; promise: Promise<Geography>; progress: Progress } | null = null
-let bgPolys: { key: string; promise: Promise<number> } | null = null
+/** Tables holding one census's blocks (matched to zones) and per-zone block statistics. */
+export const blocksTable = (census: number) => `blocks_${census}`
+export const zoneStatsTable = (census: number) => `zone_stats_${census}`
+const bgPolyTable = (census: number) => `bg_poly_${census}`
 
-/**
- * Counties the zones cover and every 2020 block in them, matched to zones by internal point (table `blocks`).
- * Started as soon as zones are loaded, so the first run does not wait for it; concurrent callers share one fetch.
- */
-export function prepareGeography(key: string, bbox: RunInput['bbox'], progress: Progress = () => {}): Promise<Geography> {
-  if (geo?.key === key) {
-    geo.progress = progress
-    return geo.promise
-  }
-  const state = { key, progress, promise: null as unknown as Promise<Geography> }
-  const say: Progress = (s, d) => state.progress(s, d)
-  state.promise = readGeography(bbox, say).catch((e) => {
-    if (geo === state) geo = null
+let zoneKey = ''
+let countiesP: Promise<CountyRef[]> | null = null
+const blockSets = new Map<number, { promise: Promise<Geography>; progress: Progress }>()
+const bgSets = new Map<number, Promise<number>>()
+/** Blocks of one census placed in another census's block groups, by `${blocks}|${bgs}`. */
+const crossSets = new Map<string, Promise<string>>()
+
+/** New zones: forget the geography read for the previous ones. */
+function forZones(key: string) {
+  if (zoneKey === key) return
+  zoneKey = key
+  countiesP = null
+  blockSets.clear()
+  bgSets.clear()
+  crossSets.clear()
+}
+
+/** Counties that hold a real share of the zones; edge slivers from generalized outlines are dropped. */
+function zoneCounties(bbox: RunInput['bbox'], progress: Progress): Promise<CountyRef[]> {
+  countiesP ??= (async () => {
+    progress('Finding counties', 'TIGERweb')
+    const [h] = await query(`SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_ConvexHull(ST_Union_Agg(geom)), 0.001)) AS gj FROM zones`)
+    const hullGeom = h?.gj ? JSON.parse(String(h.gj)) : null
+    const candidates = await countiesFor(hullGeom?.type === 'Polygon' ? hullGeom.coordinates : null, bbox)
+    await tableFromJson('county_c', candidates.map((c, i) => ({ i, gj: JSON.stringify(c.geometry ?? null) })))
+    const overlap = await query(`WITH u AS (SELECT ST_Union_Agg(geom) AS g FROM zones)
+      SELECT c.i, ST_Area(ST_Intersection(ST_MakeValid(ST_GeomFromGeoJSON(c.gj)), u.g)) / nullif(ST_Area(u.g), 0) AS share
+      FROM county_c c, u WHERE c.gj <> 'null'`)
+    const share = new Map(overlap.map((r) => [num(r.i), num(r.share)]))
+    const counties = candidates.filter((_, i) => !share.size || (share.get(i) ?? 0) > 0.002).map(({ geometry: _g, ...c }) => c)
+    if (!counties.length) throw new Error('No US counties intersect the zones. Check the layer’s coordinate system.')
+    return counties
+  })().catch((e) => {
+    countiesP = null
     throw e
   })
-  geo = state
-  bgPolys = null
+  return countiesP
+}
+
+/**
+ * Counties the zones cover and every block of one census in them, matched to zones by internal point (table
+ * `blocks_<census>`, and the view `blocks` for the SQL console). Started as soon as zones are loaded, so the first run
+ * does not wait for it; concurrent callers share one fetch.
+ */
+export function prepareGeography(key: string, bbox: RunInput['bbox'], opts: { census?: number; progress?: Progress } = {}): Promise<Geography> {
+  forZones(key)
+  const census = opts.census ?? 2020
+  const progress = opts.progress ?? (() => {})
+  const have = blockSets.get(census)
+  if (have) {
+    have.progress = progress
+    return have.promise
+  }
+  const state = { progress, promise: null as unknown as Promise<Geography> }
+  const say: Progress = (s, d) => state.progress(s, d)
+  state.promise = readBlocks(key, bbox, census, say).catch((e) => {
+    if (blockSets.get(census) === state) blockSets.delete(census)
+    throw e
+  })
+  blockSets.set(census, state)
   return state.promise
 }
 
-/** True once the geography for these zones is ready (no fetch pending). */
-export const geographyReady = async (key: string) => (geo?.key === key ? geo.promise.then(() => true, () => false) : false)
+/** True once one census's geography for these zones is ready (no fetch pending). */
+export const geographyReady = async (key: string, census = 2020) =>
+  zoneKey === key && blockSets.has(census) ? blockSets.get(census)!.promise.then(() => true, () => false) : false
 
-async function readGeography(bbox: RunInput['bbox'], progress: Progress): Promise<Geography> {
+async function readBlocks(key: string, bbox: RunInput['bbox'], census: number, progress: Progress): Promise<Geography> {
   const t0 = performance.now()
-  progress('Finding counties', 'TIGERweb')
-  const [h] = await query(`SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_ConvexHull(ST_Union_Agg(geom)), 0.001)) AS gj FROM zones`)
-  const hullGeom = h?.gj ? JSON.parse(String(h.gj)) : null
-  const candidates = await countiesFor(hullGeom?.type === 'Polygon' ? hullGeom.coordinates : null, bbox)
-  // Keep counties that hold a real share of the zones; edge slivers from generalized outlines are dropped.
-  await tableFromJson('county_c', candidates.map((c, i) => ({ i, gj: JSON.stringify(c.geometry ?? null) })))
-  const overlap = await query(`WITH u AS (SELECT ST_Union_Agg(geom) AS g FROM zones)
-    SELECT c.i, ST_Area(ST_Intersection(ST_MakeValid(ST_GeomFromGeoJSON(c.gj)), u.g)) / nullif(ST_Area(u.g), 0) AS share
-    FROM county_c c, u WHERE c.gj <> 'null'`)
-  const share = new Map(overlap.map((r) => [num(r.i), num(r.share)]))
-  const counties = candidates.filter((_, i) => !share.size || (share.get(i) ?? 0) > 0.002).map(({ geometry: _g, ...c }) => c)
-  if (!counties.length) throw new Error('No US counties intersect the zones. Check the layer’s coordinate system.')
-
+  const counties = await zoneCounties(bbox, progress)
   let doneCounties = 0
-  progress('Reading 2020 blocks', `0 of ${counties.length} counties`)
+  const stage = `Reading ${census} blocks`
+  progress(stage, `0 of ${counties.length} counties`)
   const blockLists = await pool(counties, 3, async (c) => {
-    const pts = await blockPoints(c)
-    progress('Reading 2020 blocks', `${++doneCounties} of ${counties.length} counties`)
+    const pts = await blockPoints(c, census)
+    progress(stage, `${++doneCounties} of ${counties.length} counties`)
     return pts
   })
+  if (zoneKey !== key) throw new Error('The zones changed while their blocks were read.')
   const blocks = blockLists.flat()
-  await tableFromJson('blocks_raw', blocks.length ? blocks : [{ geoid: '', pop: 0, hu: 0, aland: 0, lon: 0, lat: 0 }])
+  const raw = `blocks_raw_${census}`
+  const bt = blocksTable(census)
+  await tableFromJson(raw, blocks.length ? blocks : [{ geoid: '', pop: 0, hu: 0, aland: 0, lon: 0, lat: 0 }])
   progress('Matching blocks to zones')
-  await exec(`CREATE OR REPLACE TABLE blocks AS
-    WITH b AS (SELECT geoid::VARCHAR AS geoid, pop::DOUBLE AS pop, hu::DOUBLE AS hu, aland::DOUBLE AS aland,
-                 ST_Point(lon, lat) AS pt FROM blocks_raw WHERE geoid <> '')
+  // A 2010 block that was split after the census appears once per part; its counts are those of the census block.
+  await exec(`CREATE OR REPLACE TABLE ${bt} AS
+    WITH b AS (SELECT geoid::VARCHAR AS geoid, max(pop)::DOUBLE AS pop, max(hu)::DOUBLE AS hu, sum(aland)::DOUBLE AS aland,
+                 ST_Point(any_value(lon), any_value(lat)) AS pt FROM ${raw} WHERE geoid <> '' GROUP BY geoid)
     SELECT b.geoid, left(b.geoid, 12) AS bg, left(b.geoid, 5) AS county5, b.pop, b.hu, b.aland, b.pt, z._zid
     FROM b LEFT JOIN zones z ON ST_Intersects(z.geom, b.pt)
     QUALIFY row_number() OVER (PARTITION BY b.geoid ORDER BY z._zid) = 1`)
-  await exec(`DROP TABLE blocks_raw`)
-  await exec(`CREATE OR REPLACE TABLE zone_stats AS
+  await exec(`DROP TABLE ${raw}`)
+  await exec(`CREATE OR REPLACE TABLE ${zoneStatsTable(census)} AS
     SELECT _zid, count(*) AS blocks, count(DISTINCT bg) AS bgs, mode(county5) AS county5, sum(pop) AS pop, sum(hu) AS hu
-    FROM blocks WHERE _zid IS NOT NULL GROUP BY _zid`)
-  const [bz] = await query(`SELECT count(*) AS n, count(_zid) AS inz FROM blocks`)
-  return { counties, blocks: num(bz.n), blocksInZones: num(bz.inz), ms: Math.round(performance.now() - t0) }
+    FROM ${bt} WHERE _zid IS NOT NULL GROUP BY _zid`)
+  await showBlocks(census)
+  const [bz] = await query(`SELECT count(*) AS n, count(_zid) AS inz FROM ${bt}`)
+  return { census, counties, blocks: num(bz.n), blocksInZones: num(bz.inz), ms: Math.round(performance.now() - t0) }
 }
 
-/** 2020 block-group outlines for the zones' counties (table `bg_poly`), read on first use. */
-export function prepareBlockGroups(key: string, counties: CountyRef[], progress: Progress = () => {}): Promise<number> {
-  if (bgPolys?.key === key) return bgPolys.promise
-  const state = {
-    key,
-    promise: (async () => {
-      let done = 0
-      progress('Reading block-group outlines', `0 of ${counties.length} counties`)
-      const lists = await pool(counties, 3, async (c) => {
-        const f = await blockGroupPolygons(c)
-        progress('Reading block-group outlines', `${++done} of ${counties.length} counties`)
-        return f
-      })
-      const rows = lists.flat().map((f) => ({ bg: String(f.properties?.GEOID ?? ''), gj: JSON.stringify(f.geometry) }))
-      await tableFromJson('bg_poly_j', rows.length ? rows : [{ bg: '', gj: 'null' }])
-      await exec(`CREATE OR REPLACE TABLE bg_poly AS
-        SELECT bg::VARCHAR AS bg, ST_MakeValid(ST_GeomFromGeoJSON(gj)) AS geom FROM bg_poly_j WHERE bg <> '' AND gj <> 'null'`)
-      await exec(`DROP TABLE bg_poly_j`)
-      const [r] = await query(`SELECT count(*) AS n FROM bg_poly`)
-      return num(r.n)
+/** Point the `blocks` and `zone_stats` views (SQL console, tests) at one census's tables. */
+async function showBlocks(census: number) {
+  await exec(`CREATE OR REPLACE VIEW blocks AS SELECT * FROM ${blocksTable(census)}`)
+  await exec(`CREATE OR REPLACE VIEW zone_stats AS SELECT * FROM ${zoneStatsTable(census)}`)
+}
+
+/** Block-group outlines of one census's geography for the zones' counties (table `bg_poly_<census>`), read on first use. */
+export function prepareBlockGroups(key: string, counties: CountyRef[], census: number, progress: Progress = () => {}): Promise<string> {
+  forZones(key)
+  const table = bgPolyTable(census)
+  const have = bgSets.get(census)
+  if (have) return have.then(() => table)
+  const promise = (async () => {
+    let done = 0
+    const stage = `Reading ${census} block-group outlines`
+    progress(stage, `0 of ${counties.length} counties`)
+    const lists = await pool(counties, 3, async (c) => {
+      const f = await blockGroupPolygons(c, census)
+      progress(stage, `${++done} of ${counties.length} counties`)
+      return f
+    })
+    const rows = lists.flat().map((f) => ({ bg: String(f.properties?.GEOID ?? ''), gj: JSON.stringify(f.geometry) }))
+    await tableFromJson(`${table}_j`, rows.length ? rows : [{ bg: '', gj: 'null' }])
+    await exec(`CREATE OR REPLACE TABLE ${table} AS
+      SELECT bg::VARCHAR AS bg, ST_MakeValid(ST_GeomFromGeoJSON(gj)) AS geom FROM ${table}_j WHERE bg <> '' AND gj <> 'null'`)
+    await exec(`DROP TABLE ${table}_j`)
+    const [r] = await query(`SELECT count(*) AS n FROM ${table}`)
+    return num(r.n)
+  })().catch((e) => {
+    bgSets.delete(census)
+    throw e
+  })
+  bgSets.set(census, promise)
+  return promise.then(() => table)
+}
+
+/**
+ * The blocks used to split ACS block groups, with `bg` set to the ACS release's block group. When the blocks come
+ * from the same census as the ACS geography, that is the block's own block group. Otherwise each block is placed in
+ * the block group (of the ACS geography) that holds its internal point.
+ */
+async function blocksForAcs(key: string, counties: CountyRef[], census: number, acsGeo: number, progress: Progress): Promise<string> {
+  const bt = blocksTable(census)
+  if (census === acsGeo) return bt
+  const id = `${census}|${acsGeo}`
+  let p = crossSets.get(id)
+  if (!p) {
+    p = (async () => {
+      const poly = await prepareBlockGroups(key, counties, acsGeo, progress)
+      progress(`Placing ${census} blocks in ${acsGeo} block groups`)
+      const t = `blocks_${census}_in_${acsGeo}`
+      await exec(`CREATE OR REPLACE TABLE ${t} AS
+        SELECT b.* REPLACE (p.bg AS bg) FROM ${bt} b JOIN ${poly} p ON ST_Intersects(p.geom, b.pt)
+        QUALIFY row_number() OVER (PARTITION BY b.geoid ORDER BY p.bg) = 1`)
+      return t
     })().catch((e) => {
-      if (bgPolys === state) bgPolys = null
+      crossSets.delete(id)
       throw e
-    }),
+    })
+    crossSets.set(id, p)
   }
-  bgPolys = state
-  return state.promise
+  return p
 }
 
-/** Current geography, if it has been read for these zones. */
-export async function currentGeography(key: string): Promise<Geography | null> {
-  if (geo?.key !== key) return null
-  return geo.promise.catch(() => null)
+/** Current geography of one census, if it has been read for these zones. */
+export async function currentGeography(key: string, census = 2020): Promise<Geography | null> {
+  if (zoneKey !== key || !blockSets.has(census)) return null
+  return blockSets.get(census)!.promise.catch(() => null)
 }
 
 // ---------------------------------------------------------------- Zone checks
@@ -227,12 +307,12 @@ export async function findOverlaps(): Promise<Overlap[]> {
 
 /**
  * How each block group's estimates are shared among zones: table `<p>zb (_zid, bg, s_<weight>)`, plus the block and
- * block-group weights it came from. Block-weighted uses 2020 block weights (households from `decTable` when it has
- * H9_001N, else housing units); area-weighted intersects zones with `bg_poly`.
+ * block-group weights it came from. Block-weighted uses the census blocks in `blockTbl` (households from `decTable`
+ * when `hhVar` is given, else housing units); area-weighted intersects zones with the block-group outlines in `poly`.
  */
-async function buildShares(p: string, decTable: string, hasDecHh: boolean, area: boolean, zids?: number[]) {
+async function buildShares(p: string, blockTbl: string, decTable: string, hhVar: string | null, area: boolean, poly: string, zids?: number[]) {
   const weightExpr: Record<Weight, string> = {
-    households: hasDecHh ? 'coalesce(d."H9_001N", 0)' : 'b.hu',
+    households: hhVar ? `coalesce(d.${q(hhVar)}, 0)` : 'b.hu',
     population: 'b.pop',
     housing: 'b.hu',
     area: 'b.aland',
@@ -241,7 +321,7 @@ async function buildShares(p: string, decTable: string, hasDecHh: boolean, area:
   if (area) {
     await exec(`CREATE OR REPLACE TABLE ${p}zb AS
       WITH zz AS (SELECT _zid, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM zones ${only ? `WHERE _zid ${only}` : ''}),
-           pp AS (SELECT bg, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM bg_poly),
+           pp AS (SELECT bg, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM ${poly}),
            x AS (SELECT z._zid, p.bg, ST_Area(ST_Intersection(z.g, p.g)) / nullif(ST_Area(p.g), 0) AS s
                  FROM zz z JOIN pp p ON ST_Intersects(z.g, p.g))
       SELECT _zid, bg, ${WEIGHTS.map((w) => `s AS s_${w}`).join(', ')} FROM x WHERE s > 0`)
@@ -249,11 +329,34 @@ async function buildShares(p: string, decTable: string, hasDecHh: boolean, area:
   }
   await exec(`CREATE OR REPLACE TABLE ${p}block_w AS
     SELECT b.geoid, b.bg, b._zid, ${WEIGHTS.map((w) => `${weightExpr[w]}::DOUBLE AS w_${w}`).join(', ')}
-    FROM blocks b LEFT JOIN ${decTable} d ON d.geoid = b.geoid`)
+    FROM ${blockTbl} b LEFT JOIN ${decTable} d ON d.geoid = b.geoid`)
   await exec(`CREATE OR REPLACE TABLE ${p}bg_w AS SELECT bg, ${WEIGHTS.map((w) => `sum(w_${w}) AS w_${w}`).join(', ')} FROM ${p}block_w GROUP BY bg`)
   await exec(`CREATE OR REPLACE TABLE ${p}zb AS
     SELECT bw._zid, bw.bg, ${WEIGHTS.map((w) => `coalesce(sum(bw.w_${w}) / nullif(any_value(gw.w_${w}), 0), 0) AS s_${w}`).join(', ')}
     FROM ${p}block_w bw JOIN ${p}bg_w gw ON gw.bg = bw.bg WHERE bw._zid ${only || 'IS NOT NULL'} GROUP BY bw._zid, bw.bg`)
+}
+
+/**
+ * A Decennial definition in a given census's codes: as written, from its `byCensus` alternative, or null when it
+ * has none for that census (a table built from the other census).
+ */
+export function decInCensus(d: VariableDef, census: number): VariableDef | null {
+  if (d.dataset !== 'dec') return d
+  if ((d.census ?? 2020) === census) return d
+  const alt = d.byCensus?.[census]
+  return alt ? { ...d, table: alt.table, columns: alt.columns.map((c, i) => ({ ...c, name: d.columns[i]?.name ?? c.name })), census } : null
+}
+
+/** The census, ACS release and Population Estimates year a run uses for a target year. */
+export function runPlan(rel: Releases, year: number, options: Pick<RunOptions, 'census' | 'pep'>) {
+  const census = censusFor(rel, year, options.census)
+  const acs = acsFor(rel, year)
+  return {
+    census,
+    acs,
+    acsGeo: acs ? acsGeography(acs) : null,
+    pepYear: options.pep ? pepYearFor(rel, census, year) : null,
+  }
 }
 
 // ---------------------------------------------------------------- Builder preview
@@ -268,6 +371,8 @@ export interface PreviewInput {
   year: number
   idField: string
   allocation: RunOptions['allocation']
+  /** Census choice, as in the run options. */
+  census?: RunOptions['census']
   /** Zones to show; by default the three most populous. */
   zids?: number[]
 }
@@ -281,26 +386,32 @@ const previewCache = new Map<string, string>()
 let previewSeq = 0
 
 /**
- * A variable's values in a few zones, computed the way a run would (same allocation and weights), but fetching only
- * the counties those zones touch. Responses are cached, so the full run reuses them.
+ * A variable's values in a few zones, computed the way a run would (same census, allocation and weights), but
+ * fetching only the counties those zones touch. Responses are cached, so the full run reuses them.
  */
 export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
-  const { def, key } = input
-  const g = await prepareGeography(input.geoKey, input.bbox)
+  const { key } = input
+  const plan = runPlan(await loadReleases(), input.year, { census: input.census ?? 'last', pep: false })
+  const census = plan.census
+  const def = decInCensus(input.def, census)
+  if (!def) throw new Error(`This table is from the ${input.def.census ?? 2020} census; the run uses ${census} blocks.`)
+  const g = await prepareGeography(input.geoKey, input.bbox, { census })
+  const bt = blocksTable(census)
   const zids = input.zids?.length
     ? input.zids
-    : (await query(`SELECT _zid FROM zone_stats ORDER BY pop DESC, _zid LIMIT 3`)).map((r) => num(r._zid))
+    : (await query(`SELECT _zid FROM ${zoneStatsTable(census)} ORDER BY pop DESC, _zid LIMIT 3`)).map((r) => num(r._zid))
   if (!zids.length) return { zones: [], source: '' }
-  const c5 = new Set((await query(`SELECT DISTINCT county5 FROM blocks WHERE _zid IN (${zids.join(',')})`)).map((r) => String(r.county5)))
+  const c5 = new Set((await query(`SELECT DISTINCT county5 FROM ${bt} WHERE _zid IN (${zids.join(',')})`)).map((r) => String(r.county5)))
   const counties = g.counties.filter((c) => c5.has(c.state + c.county))
   const acs = def.dataset === 'acs5'
-  const vintage = acs ? Math.min(input.year, await latestAcsYear(input.year)) : 2020
+  if (acs && !plan.acs) throw new Error(`No ACS 5-year release with block groups covers ${input.year}.`)
+  const vintage = acs ? plan.acs! : census
   const lines = [...new Set([...input.lines, ...def.columns.flatMap((c) => c.terms.map((t) => t.v))])]
   const cacheKey = `${input.geoKey}|${def.dataset}|${vintage}|${counties.map((c) => c.state + c.county).join(',')}|${lines.join(',')}`
   let table = previewCache.get(cacheKey)
   if (!table) {
     table = `pv_${def.dataset}_${++previewSeq}`
-    const recs = await fetchSmallArea(acs ? acsPath(vintage) : DEC_PATH, acs ? 'block group' : 'block', lines, counties, key)
+    const recs = await fetchSmallArea(acs ? acsPath(vintage) : decPath(census), acs ? 'block group' : 'block', lines, counties, key)
     await tableFromRecords(table, acs ? 'bg' : 'geoid', recs, lines)
     previewCache.set(cacheKey, table)
   }
@@ -309,31 +420,39 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
   let rows: Row[]
   if (acs) {
     const area = input.allocation === 'area'
-    let hasHh = false
-    if (area) await prepareBlockGroups(input.geoKey, g.counties)
-    else if (def.weight === 'households') {
-      const hhKey = `${input.geoKey}|hh|${counties.map((c) => c.state + c.county).join(',')}`
-      let hh = previewCache.get(hhKey)
-      if (!hh) {
-        hh = `pv_hh_${++previewSeq}`
-        await tableFromRecords(hh, 'geoid', await fetchSmallArea(DEC_PATH, 'block', ['H9_001N'], counties, key), ['H9_001N'])
-        previewCache.set(hhKey, hh)
+    const acsGeo = plan.acsGeo!
+    let hh: string | null = null
+    let poly = ''
+    let blk = bt
+    if (area) poly = await prepareBlockGroups(input.geoKey, g.counties, acsGeo)
+    else {
+      blk = await blocksForAcs(input.geoKey, g.counties, census, acsGeo, () => {})
+      if (def.weight === 'households') {
+        hh = householdsVar(census)
+        const hhKey = `${input.geoKey}|hh|${census}|${counties.map((c) => c.state + c.county).join(',')}`
+        let t = previewCache.get(hhKey)
+        if (!t) {
+          t = `pv_hh_${++previewSeq}`
+          await tableFromRecords(t, 'geoid', await fetchSmallArea(decPath(census), 'block', [hh], counties, key), [hh])
+          previewCache.set(hhKey, t)
+        }
+        await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT * FROM ${t}`)
       }
-      await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT * FROM ${hh}`)
-      hasHh = true
     }
-    if (!hasHh) await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT ''::VARCHAR AS geoid WHERE false`)
-    await buildShares('pv_', 'pv_dec', hasHh, area, zids)
+    if (!hh) await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT ''::VARCHAR AS geoid WHERE false`)
+    await buildShares('pv_', blk, 'pv_dec', hh, area, poly, zids)
     rows = await query(`SELECT zb._zid${def.columns.map((c, i) => `, sum(zb.s_${def.weight} * ${termSql('a', c)})::DOUBLE AS c${i}`).join('')}
       FROM pv_zb zb JOIN ${table} a ON a.bg = zb.bg GROUP BY zb._zid`)
   } else {
     rows = await query(`SELECT b._zid${def.columns.map((c, i) => `, sum(${termSql('d', c)})::DOUBLE AS c${i}`).join('')}
-      FROM blocks b JOIN ${table} d ON d.geoid = b.geoid WHERE b._zid IN (${zids.join(',')}) GROUP BY b._zid`)
+      FROM ${bt} b JOIN ${table} d ON d.geoid = b.geoid WHERE b._zid IN (${zids.join(',')}) GROUP BY b._zid`)
   }
   const byZ = new Map(rows.map((r) => [num(r._zid), r]))
   return {
     zones: zids.map((z) => ({ zid: z, id: idOf.get(z) ?? String(z), values: def.columns.map((_, i) => num(byZ.get(z)?.[`c${i}`])) })),
-    source: acs ? `ACS ${vintage - 4}–${vintage}, ${input.allocation === 'area' ? 'area-weighted' : `split by ${def.weight}`}` : '2020 Census blocks',
+    source: acs
+      ? `ACS ${vintage - 4}–${vintage}, ${input.allocation === 'area' ? 'area-weighted' : `split by ${census} ${def.weight}`}`
+      : `${census} Census blocks`,
   }
 }
 
@@ -342,36 +461,64 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
 export async function run(input: RunInput, progress: Progress = () => {}): Promise<RunResult> {
   const t0 = performance.now()
   const notes: string[] = []
-  const { defs, key, options } = input
-  const decDefs = defs.filter((d) => d.dataset === 'dec2020')
+  const { key } = input
+  const options: RunOptions = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...input.options }
+  const rel = await loadReleases()
+  const plan = runPlan(rel, input.year, options)
+  const census = plan.census
+  const names = input.defs.flatMap((d) => d.columns.map((c) => c.name))
+  const dup = names.find((n, i) => names.indexOf(n) !== i)
+  if (dup) throw new Error(`Two selected variables both write a column named ${dup}. Rename one in the builder.`)
+
+  // Decennial definitions in this census's codes; ACS only when a release with block groups covers the year.
+  const defs: VariableDef[] = []
+  for (const d of input.defs) {
+    if (d.dataset === 'acs5' && !plan.acs) {
+      notes.push(`${d.label}: skipped; no ACS 5-year release with block groups covers ${input.year} (the first is ${acsBgYears(rel)[0]}).`)
+      continue
+    }
+    const r = decInCensus(d, census)
+    if (!r) {
+      notes.push(`${d.label}: skipped; it was built from the ${d.census ?? 2020} census and this run uses ${census} blocks. Rebuild it for ${census}.`)
+      continue
+    }
+    defs.push(r)
+  }
+  const decDefs = defs.filter((d) => d.dataset === 'dec')
   const acsDefs = defs.filter((d) => d.dataset === 'acs5')
   const tigerDefs = defs.filter((d) => d.dataset === 'tiger')
   const ncesDefs = defs.filter((d) => d.dataset === 'nces')
-  const names = defs.flatMap((d) => d.columns.map((c) => c.name))
-  const dup = names.find((n, i) => names.indexOf(n) !== i)
-  if (dup) throw new Error(`Two selected variables both write a column named ${dup}. Rename one in the builder.`)
   if ((decDefs.length || acsDefs.length) && !key) throw new Error('A Census API key is needed for the selected Decennial and ACS variables.')
 
-  // 1–2. Counties and blocks (usually already read when the zones were loaded).
-  const g = await prepareGeography(input.geoKey, input.bbox, progress)
+  // 1–2. Counties and blocks of the census used (usually already read when the zones were loaded).
+  const g = await prepareGeography(input.geoKey, input.bbox, { census, progress })
+  await showBlocks(census)
   const counties = g.counties
+  const bt = blocksTable(census)
   const area = options.allocation === 'area' && acsDefs.length > 0
-  if (area) await prepareBlockGroups(input.geoKey, counties, progress)
+  const acsGeo = plan.acsGeo
+  let poly = ''
+  let acsBlocks = bt
+  if (acsDefs.length && acsGeo) {
+    if (area) poly = await prepareBlockGroups(input.geoKey, counties, acsGeo, progress)
+    else acsBlocks = await blocksForAcs(input.geoKey, counties, census, acsGeo, progress)
+  }
 
   // 3. Census API data.
-  const vintages: RunResult['vintages'] = {}
+  const vintages: RunResult['vintages'] = { census }
   const decVars = new Set(decDefs.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v))))
   const needHh = !area && acsDefs.some((d) => d.weight === 'households')
-  if (needHh && key) decVars.add('H9_001N')
+  const hhVar = householdsVar(census)
+  if (needHh && key) decVars.add(hhVar)
   const acsVars = new Set(acsDefs.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v))))
   const moeDefs = acsDefs.filter((d) => options.moe || d.moe)
   for (const d of moeDefs) for (const c of d.columns) for (const t of c.terms) acsVars.add(moeVar(t.v))
 
-  // Table totals (line _001): for the parts check of complete definitions, and as the denominator of shares.
+  // Table totals (line 1): for the parts check of complete definitions, and as the denominator of shares.
   const totals = new Map<string, string>()
   for (const d of [...acsDefs, ...decDefs]) {
     if (!/^[A-Z]+\d+[A-Z]?$/.test(d.table)) continue
-    const tot = `${d.table}_001${d.dataset === 'acs5' ? 'E' : 'N'}`
+    const tot = lineVar(d.dataset as 'acs5' | 'dec', census, d.table, 1)
     const usesTotal = d.columns.some((c) => c.terms.some((t) => t.v === tot))
     const allPositive = d.columns.every((c) => c.terms.every((t) => t.sign !== -1))
     const check = d.complete && d.columns.length > 1 && !usesTotal && allPositive
@@ -383,60 +530,69 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   }
 
   if (decVars.size) {
-    vintages.dec = 2020
-    progress('Decennial 2020 blocks', `0 of ${counties.length} counties`)
-    const dec = await fetchSmallArea(DEC_PATH, 'block', [...decVars], counties, key, (d, n) => progress('Decennial 2020 blocks', `${d} of ${n} requests`))
+    vintages.dec = census
+    const stage = `Decennial ${census} blocks`
+    progress(stage, `0 of ${counties.length} counties`)
+    const dec = await fetchSmallArea(decPath(census), 'block', [...decVars], counties, key, (d, n) => progress(stage, `${d} of ${n} requests`))
     await tableFromRecords('dec_wide', 'geoid', dec, [...decVars])
   } else {
     await exec(`CREATE OR REPLACE TABLE dec_wide AS SELECT ''::VARCHAR AS geoid WHERE false`)
   }
 
-  if (acsVars.size) {
-    const latest = await latestAcsYear(input.year)
-    vintages.acs = Math.min(input.year, latest)
-    if (vintages.acs < input.year) notes.push(`ACS ${input.year} is not released yet; using ${vintages.acs - 4}–${vintages.acs}.`)
-    const stage = `ACS ${vintages.acs - 4}–${vintages.acs} block groups`
+  if (acsVars.size && plan.acs) {
+    vintages.acs = plan.acs
+    if (plan.acs < input.year) notes.push(`ACS ${input.year} is not on the API with block groups; using ${plan.acs - 4}–${plan.acs}.`)
+    const stage = `ACS ${plan.acs - 4}–${plan.acs} block groups`
     progress(stage, `0 of ${counties.length} counties`)
-    const acs = await fetchSmallArea(acsPath(vintages.acs), 'block group', [...acsVars], counties, key, (d, n) => progress(stage, `${d} of ${n} requests`))
+    const acs = await fetchSmallArea(acsPath(plan.acs), 'block group', [...acsVars], counties, key, (d, n) => progress(stage, `${d} of ${n} requests`))
     await tableFromRecords('acs_wide', 'bg', acs, [...acsVars])
+    if (!area && acsGeo !== census)
+      notes.push(`ACS ${plan.acs} is published for ${acsGeo} block groups; they were split by ${census} blocks, each placed in the block group that holds its internal point.`)
   } else {
     await exec(`CREATE OR REPLACE TABLE acs_wide AS SELECT ''::VARCHAR AS bg WHERE false`)
   }
+  if (census !== lastCensus(rel, input.year)) notes.push(`Blocks and Decennial counts are from the ${census} census, chosen instead of the last census before ${input.year} (${lastCensus(rel, input.year)}).`)
 
-  // Population Estimates: Decennial and block counts brought from April 2020 to the target year, per county.
-  const scaled = decDefs.length + tigerDefs.length > 0 && options.pep && input.year > 2020
+  // Population Estimates: Decennial and block counts brought from the census (April 1) to the target year, per county.
+  const wantScale = decDefs.length + tigerDefs.length > 0 && options.pep && input.year > census
+  const scaled = wantScale && !!plan.pepYear
+  if (wantScale && !plan.pepYear) notes.push(`No Population Estimates bring ${census} counts to ${input.year}; they were not scaled.`)
+  if (options.pep && decDefs.length + tigerDefs.length > 0 && input.year < census) notes.push(`${census} counts are later than ${input.year}; Population Estimates only scale forward, so they were not scaled.`)
   await exec(`CREATE OR REPLACE TABLE pep_f AS SELECT ''::VARCHAR AS county5, 1::DOUBLE AS f WHERE false`)
+  let didScale = false
   if (scaled) {
-    if (!key) notes.push('Population Estimates need a Census key; 2020 counts were not scaled.')
+    if (!key) notes.push(`Population Estimates need a Census key; ${census} counts were not scaled.`)
     else {
-      progress('Population Estimates', 'county growth since 2020')
+      progress('Population Estimates', `county growth since ${census}`)
       try {
-        const pep = await pepFactors(counties, input.year, key)
+        // The newest vintage is probed from the target year down, in case the API catalog lags a release.
+        const pep = await pepFactors(counties, census, input.year, key)
         await tableFromJson('pep_j', [...pep.factors].map(([county5, f]) => ({ county5, f })))
         await exec(`CREATE OR REPLACE TABLE pep_f AS SELECT county5::VARCHAR AS county5, f::DOUBLE AS f FROM pep_j`)
         vintages.pep = `Vintage ${pep.vintage}, July ${pep.year}`
+        didScale = true
         const missing = counties.filter((c) => !pep.factors.has(c.state + c.county))
-        if (missing.length) notes.push(`Population Estimates had no row for ${missing.map((c) => c.name).join(', ')}; counts there stay at 2020.`)
+        if (missing.length) notes.push(`Population Estimates had no row for ${missing.map((c) => c.name).join(', ')}; counts there stay at ${census}.`)
       } catch (e) {
         if (e instanceof KeyError) throw e
-        notes.push(`Population Estimates could not be read (${(e as Error).message}); 2020 counts were not scaled.`)
+        notes.push(`Population Estimates could not be read (${(e as Error).message}); ${census} counts were not scaled.`)
       }
     }
   }
-  const pepMul = scaled ? ' * coalesce(pf.f, 1)' : ''
+  const pepMul = didScale ? ' * coalesce(pf.f, 1)' : ''
 
   // 4. How each block group's estimates are shared among zones: s_<weight> per (zone, block group).
-  const hasDecHh = (await query(`DESCRIBE dec_wide`)).some((r) => r.column_name === 'H9_001N')
-  if (needHh && !hasDecHh) notes.push('Households weights fell back to 2020 housing units.')
+  const hasDecHh = (await query(`DESCRIBE dec_wide`)).some((r) => r.column_name === hhVar)
+  if (needHh && !hasDecHh) notes.push(`Households weights fell back to ${census} housing units.`)
   if (area) progress('Overlaying zones on block groups')
-  await buildShares('', 'dec_wide', hasDecHh, area)
+  await buildShares('', acsBlocks, 'dec_wide', hasDecHh ? hhVar : null, area, poly)
 
   // 5. Block-level sources (Decennial, TIGERweb): one value per block, summed by internal point.
   const blockCols: { c: OutColumn; d: VariableDef; sql: string }[] = []
   for (const d of [...decDefs, ...tigerDefs]) {
     for (const c of d.columns) {
       const sql =
-        d.dataset === 'dec2020'
+        d.dataset === 'dec'
           ? termSql('d', c)
           : '(' + c.terms.map((t) => `${t.sign === -1 ? '-' : ''}b.${TIGER_FIELD[t.v] ?? 'pop'}`).join(' + ') + ')'
       blockCols.push({ c, d, sql: `${sql}${pepMul}` })
@@ -446,7 +602,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const blockSel = [...blockCols.map((x) => `${x.sql}::DOUBLE AS ${q(x.c.name)}`), ...decTotals.map((p) => `${p.sql}::DOUBLE AS ${q(p.name)}`)]
   await exec(`CREATE OR REPLACE TABLE block_out AS
     SELECT b.geoid, b.bg, b._zid${blockSel.length ? ', ' + blockSel.join(', ') : ''}
-    FROM blocks b LEFT JOIN dec_wide d ON d.geoid = b.geoid ${scaled ? 'LEFT JOIN pep_f pf ON pf.county5 = b.county5' : ''}`)
+    FROM ${bt} b LEFT JOIN dec_wide d ON d.geoid = b.geoid ${didScale ? 'LEFT JOIN pep_f pf ON pf.county5 = b.county5' : ''}`)
 
   // 6. Block-group sources (ACS): estimate × each zone's share of the block group.
   const acsCols = acsDefs.flatMap((d) => d.columns.map((c) => ({ c, d })))
@@ -482,6 +638,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
       const spring = schoolYearFor(input.year)
       vintages.nces = schoolYearLabel(spring)
       label = `NCES public schools ${vintages.nces}`
+      if (spring > input.year) notes.push(`NCES public schools start with ${vintages.nces} on the NCES service; that school year was used for ${input.year}.`)
       progress(label)
       pts = await publicSchools(spring, input.bbox)
       schoolCount = pts.length
@@ -490,6 +647,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
       const spring = pointLayerYear(kind, input.year)
       vintages[kind] = schoolYearLabel(spring)
       label = `${pointLayerName(kind)} ${vintages[kind]}`
+      if (spring > input.year) notes.push(`${pointLayerName(kind)} start with ${vintages[kind]} on the NCES service; that year was used for ${input.year}.`)
       progress(label)
       pts = await layerPoints(kind, spring, input.bbox)
     }
@@ -614,11 +772,12 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
     }
   }
 
-  const [nz] = await query(`SELECT count(*) AS n FROM zones WHERE _zid NOT IN (SELECT DISTINCT _zid FROM blocks WHERE _zid IS NOT NULL)`)
+  const [nz] = await query(`SELECT count(*) AS n FROM zones WHERE _zid NOT IN (SELECT DISTINCT _zid FROM ${bt} WHERE _zid IS NOT NULL)`)
   if (num(nz.n)) notes.push(`${num(nz.n)} zones contain no block internal point, so they get zeros for block-based variables.`)
   if (area) notes.push('ACS estimates were split by each zone’s share of block-group area, so people may be placed in parks, water and industrial land.')
 
   return {
+    census,
     counties,
     blocks: g.blocks,
     blocksInZones: g.blocksInZones,
