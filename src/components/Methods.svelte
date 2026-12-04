@@ -23,8 +23,8 @@
     <h3>How values reach zones</h3>
     <ol>
       <li>Every block of the census used, in the counties your zones cover, is read, and each block joins the zone that contains its internal point. Whole counties are read so block-group shares are complete.</li>
-      <li>In a census year, Decennial block counts are summed as they are. In other years, population, group quarters, households, housing units and households by size come from that year's ACS block groups, split to blocks by the census's counts. Census counts used for another year (without a key, or before 2013) can be scaled by county Population Estimates.</li>
-      <li>ACS block-group estimates are split to their blocks in proportion to each block's share of the group's weight (households by default; population, housing units or land area per variable), then summed to zones. When the ACS release and the blocks are from different censuses (2020 blocks for a 2017 release, say), each block is first placed in the ACS block group that holds its internal point.</li>
+      <li>In a census year, Decennial block counts are summed as they are. In other years, population, group quarters, households, housing units and households by size come from that year's ACS block groups, split to blocks by the census's counts. Census counts used for another year (without a key) can be scaled by county Population Estimates.</li>
+      <li>ACS block-group estimates are split to their blocks in proportion to each block's share of the group's weight (households by default; population, housing units or land area per variable), then summed to zones. When the ACS release and the blocks are from different censuses (2020 blocks for a 2017 release, say), each block is first placed in the ACS block group that holds its internal point. Tables published only by tract (and every table before 2013) are split the same way over each tract's blocks.</li>
       <li>Schools are counted in the zone that holds their location.</li>
     </ol>
     <h3>Checks</h3>

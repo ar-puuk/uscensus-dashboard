@@ -9,7 +9,8 @@ describe('release rules', () => {
   it('uses the nearest earlier ACS release with block groups', () => {
     expect(acsFor(R, 2017)).toBe(2017)
     expect(acsFor(R, 2030)).toBe(2024)
-    expect(acsFor(R, 2012)).toBeNull()
+    expect(acsFor(R, 2012)).toBe(2012)
+    expect(acsFor(R, 2009)).toBeNull()
   })
   it('puts 2013–2019 releases on 2010 block groups and later ones on 2020', () => {
     expect(acsGeography(2019)).toBe(2010)

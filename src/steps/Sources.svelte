@@ -42,7 +42,7 @@
         rows: [
           {
             name: 'ACS 5-year',
-            geo: plan.acs ? `${plan.acsGeo} block groups` : `tract only in ${y}`,
+            geo: plan.acs ? `${plan.acsGeo} ${plan.acsBg ? 'block groups' : 'tracts only'}` : `none for ${y}`,
             avail: rel.acs.filter((a) => a.bg).map((a) => a.year),
             partial: rel.acs.filter((a) => !a.bg).map((a) => a.year),
             used: plan.acs,
@@ -142,7 +142,7 @@
             <span><i class="c exact"></i>Exact year</span>
             <span><i class="c near"></i>Nearest release used</span>
             <span><i class="c av"></i>Published</span>
-            <span><i class="c part"></i>Published, not by block group</span>
+            <span><i class="c part"></i>Published by tract only</span>
           </div>
         </div>
         <div class="mx scroll" style:--n={years.length}>
@@ -174,7 +174,7 @@
                   class:part={!!r.partial?.includes(y)}
                   class:dim={!on}
                   class:planned={r.id === null}
-                  title={r.partial?.includes(y) ? `${r.name} ${y}: on the API by tract, not by block group` : undefined}
+                  title={r.partial?.includes(y) ? `${r.name} ${y}: on the API by tract only; tract estimates are split to blocks` : undefined}
                 ></span>
               {/each}
             {/each}
@@ -182,7 +182,8 @@
         </div>
       </section>
       <p class="fine">
-        {#if plan.acs}ACS {plan.acs} is the {plan.acs - 4}–{plan.acs} five-year release{plan.acs < app.year ? `, the latest before ${app.year}` : ''}, published for {plan.acsGeo} block groups.{:else}No ACS 5-year release with block groups covers {app.year}, so ACS variables are skipped.{/if}
+        {#if plan.acs}ACS {plan.acs} is the {plan.acs - 4}–{plan.acs} five-year release{plan.acs < app.year ? `, the latest before ${app.year}` : ''}, published for {plan.acsGeo}
+          {plan.acsBg ? 'block groups (tables published only by tract are read by tract)' : 'tracts only on the API, so tract estimates are split to blocks'}.{:else}No ACS 5-year release covers {app.year}, so ACS variables are skipped.{/if}
         NCES school years are named by their spring ({schoolYearLabel(schoolYearFor(app.year))} for {app.year}). Population Estimates scale {app.census} block counts to
         the target year by county growth. Releases come from the Census API’s own catalog{rel.checked ? `, read ${new Date(rel.checked).toLocaleDateString()}` : ''}. Switching a
         source off skips its variables without unselecting them.
@@ -200,9 +201,9 @@
               <span class="at">{c} Census<span class="badge" class:accent={c === app.defaultCensus}>{c === app.defaultCensus ? `${c === app.year ? `Census of ${c}` : `Last before ${app.year}`} · default` : decName(c)}</span></span>
               <span class="ad">
                 {c} blocks and their counts{c >= 2020 ? ' (DHC)' : ' (SF1)'}.
-                {#if plan.acsGeo && plan.acsGeo !== c}ACS {plan.acs} is on {plan.acsGeo} block groups, so each {c} block is placed in the block group that holds its internal point.{:else if plan.acsGeo}Same geography as ACS {plan.acs}: blocks nest in its block groups.{/if}
+                {#if plan.acsGeo && plan.acsGeo !== c}ACS {plan.acs} is on {plan.acsGeo} {plan.acsBg ? 'block groups' : 'tracts'}, so each {c} block is placed in the one that holds its internal point.{:else if plan.acsGeo}Same geography as ACS {plan.acs}: blocks nest in its {plan.acsBg ? 'block groups' : 'tracts'}.{/if}
               </span>
-              <span class="af mono">{c} block → {plan.acsGeo ?? c} BG → zone</span>
+              <span class="af mono">{plan.acsGeo ?? c} {plan.acsBg ? 'BG' : 'tract'} → {c} block → zone</span>
             </button>
           {/each}
         </div>

@@ -1,7 +1,7 @@
 // Runs against the real Census API with the key in CENSUS_API_KEY (never printed):
 //   node --env-file=.env e2e/real-census.mjs   (dev server on :5199)
 // Checks every census year path with the Salt Lake County TAZ fixture: 2024 (2020 blocks), 2020 (exact DHC),
-// 2017 (2010 blocks, ACS on 2010 block groups), 2017 on 2020 blocks, and 2011 (exact 2010 SF1, no ACS).
+// 2017 (2010 blocks, ACS on 2010 block groups), 2017 on 2020 blocks, 2011 (ACS by tract only) and 2010 (exact SF1).
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,7 +36,7 @@ const check = (cond, msg) => { if (!cond) fails.push(msg); console.log(cond ? ' 
 const col = (r, n) => r.columns.find((c) => c.name === n)
 const pct = (a, b) => `${((100 * a) / b).toFixed(1)}%`
 const out = {}
-for (const [label, year, census, pep] of [['2024', 2024, 'last'], ['2020', 2020, 'last'], ['2017', 2017, 'last'], ['2017 on 2020 blocks', 2017, 2020], ['2011', 2011, 'last', true]]) {
+for (const [label, year, census, pep] of [['2024', 2024, 'last'], ['2020', 2020, 'last'], ['2017', 2017, 'last'], ['2017 on 2020 blocks', 2017, 2020], ['2011', 2011, 'last', true], ['2010', 2010, 'last']]) {
   const r = await runYear(year, census, pep)
   if (r.error) { check(false, `${label}: ${r.error}`); continue }
   out[label] = r

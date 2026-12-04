@@ -43,7 +43,12 @@ year runs from the first census with blocks (2010) to the latest ACS 5-year rele
 defaults cover the time before the catalog answers.
 
 - **ACS geography is the decade's census geography.** Releases up to 2019 are on 2010 block groups, 2020 on are on 2020
-  block groups. Before 2013 the API has ACS only by tract, so those years run without ACS (the matrix hatches them).
+  block groups. ACS 2009–2012 is on the API by tract only (2009 is on 2000 geography and is not used).
+- **Tables the API does not publish by block group are read by tract.** A block-group request for a tract-only table
+  (B17001, B23001, B08201, …) returns rows whose values are all null; those columns are detected and the table is read
+  again by tract. In 2010–2012 every ACS table is read by tract (the matrix hatches those years). A tract estimate is
+  split to blocks exactly like a block-group one, by the census's weights over the tract (`left(bg, 11)`), and summed
+  to zones; area weighting uses the union of the tract's block-group outlines.
 - **The census is a setting, defaulting to the last census before the year.** It decides the blocks that place data in
   zones, the population, household (2010 SF1 H13, 2020 DHC H9) and housing-unit weights, and the Decennial counts.
   TIGERweb serves 2010 blocks (`tigerWMS_Census2010` layer 18, block groups 16) and 2020 blocks (layer 10, 8).
@@ -55,9 +60,9 @@ defaults cover the time before the catalog answers.
   housing units and households by size come from that year's ACS block groups (B01003, B25008, B25003, B25001, B25009),
   split to blocks by the census's population, group-quarters population, households or housing units, and summed to
   zones. Group-quarters population is total population less the population in occupied units (B26001 is not
-  published by block group). Census counts are used as they are only when no ACS release covers the year (2010–2012).
+  published by block group). Census counts are used as they are only in the census year itself.
 - **Weights fall back** where a block group has none of a weight in the census (ACS group quarters where the census
-  counted none, households in a block group that was empty): group quarters → population → housing units,
+  counted none, households in a block group or tract that was empty): group quarters → population → housing units,
   households → housing units → population. The amount split that way is reported in the run notes.
 - **Decennial variables are written in 2020 DHC codes**, with a `byCensus[2010]` copy in SF1 codes for the curated ones.
   A builder variable keeps the census it was read from; a run on the other census skips it with a note.
@@ -95,4 +100,6 @@ slivers of generalized outlines) is dropped before whole-county blocks are read.
   have hundreds of thin edge slivers that are not real overlaps.
 - **Testing without a key.** `e2e/engine.mjs` answers api.census.gov data calls with synthetic, internally consistent numbers via
   Playwright routing, while TIGERweb and NCES stay live. It checks parts, shares, MOEs, derived columns, PEP, both
-  allocations, integerizing, 2017 runs on 2010 blocks and on 2020 blocks placed in 2010 block groups, and the XLSX/roll-up export. The real Census responses for ACS, Decennial and PEP are still unverified.
+  allocations, integerizing, 2017 runs on 2010 blocks and on 2020 blocks placed in 2010 block groups, a tract-only table,
+  2011 by tract, and the XLSX/roll-up export. `e2e/real-census.mjs` runs the same paths against the real API with
+  `CENSUS_API_KEY` from `.env` (`node --env-file=.env e2e/real-census.mjs`; the key is never printed).

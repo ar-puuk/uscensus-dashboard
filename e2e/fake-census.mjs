@@ -26,10 +26,11 @@ export async function fakeCensus(page) {
         vars.map((v) => (v === 'POP' ? '1100' : v === 'YEAR' ? '2024' : '7')).concat([state, c]),
         vars.map((v) => (v === 'POP' ? '600' : v === 'YEAR' ? '2024' : '7')).concat([state, c]), // a breakdown row, ignored
       ])]
-    } else if (forGeo.startsWith('block group')) {
-      const mine = bgs.filter((g) => g.startsWith(state + county))
+    } else if (forGeo.startsWith('block group') || forGeo.startsWith('tract')) {
+      const tract = forGeo.startsWith('tract')
+      const mine = tract ? [...new Set(bgs.map((g) => g.slice(0, 11)))].filter((g) => g.startsWith(state + county)) : bgs.filter((g) => g.startsWith(state + county))
       // Lines are made so that _001 is the sum of _002.._0nn for each table; MOE lines are 30% of the estimate.
-      body = [[...vars, 'state', 'county', 'tract', 'block group'], ...mine.map((g) => {
+      body = [[...vars, 'state', 'county', 'tract', ...(tract ? [] : ['block group'])], ...mine.map((g) => {
         const h = hash(g)
         return vars.map((v) => {
           const line = Number(v.match(/_(\d{3})[EM]$/)?.[1] ?? 1)
@@ -46,8 +47,10 @@ export async function fakeCensus(page) {
             const rent = [11, 12, 13, 14, 15, 16, 17].reduce((a, n) => a + leaf(n), 0)
             e = line === 1 ? own + rent : line === 2 ? own : line === 10 ? rent : leaf(line)
           }
+          // B17001 (poverty status) is published by tract only: block-group values are empty, as on the real API.
+          if (!tract && v.startsWith('B17001_')) return null
           return String(v.endsWith('M') ? Math.round(e * 0.3) : e)
-        }).concat([g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
+        }).concat(tract ? [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11)] : [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
       })]
     } else {
       const mine = blocks.filter((b) => b.startsWith(state + county))

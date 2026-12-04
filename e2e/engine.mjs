@@ -136,19 +136,38 @@ check(Number(gqStray) === 0, `group-quarters population lands only in zones with
 const pv10 = await previewMatches('block', 'inc', 2017)
 check(pv10.n === 3 && pv10.maxDiff < 1e-6, `2017 preview equals the run (max diff ${pv10.maxDiff}; ${pv10.source})`)
 
-// A year with no ACS block groups (2011): exact 2010 SF1 counts, scaled forward by the 2010s Population Estimates.
-const f = await runWith({ allocation: 'block', moe: false, integerize: false, pep: true }, ['pop', 'gq', 'hh', 'du', 'hhsize'], 2011)
+// A year with ACS by tract only (2011): every ACS table, population and housing included, is read by tract and split
+// to 2010 blocks.
+const f = await runWith({ allocation: 'block', moe: true, integerize: false, pep: true }, ['pop', 'gq', 'hh', 'du', 'hhsize', 'inc'], 2011)
 console.log('2011 run', f.res.ms, 'ms; vintages', JSON.stringify(f.res.vintages), 'notes', f.res.notes)
-check(f.res.vintages.dec === 2010 && f.res.columns.every((c) => c.dataset === 'dec'), '2011 reads 2010 SF1 block counts')
-check(f.res.parts.every((p) => p.zonesOk === p.zones), `2010 SF1 parts add up: ${f.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
-const f0 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop'], 2011)
-check(Math.abs(f.sums.TOTPOP / f0.sums.TOTPOP - 1.02) < 1e-6, `2010 → 2011 factor applied (${(f.sums.TOTPOP / f0.sums.TOTPOP).toFixed(4)})`)
+check(f.res.vintages.acs === 2011 && f.res.columns.every((c) => c.dataset === 'acs5'), '2011 reads ACS 2011 for every column')
+check(f.res.notes.some((n) => n.includes('read by tract')), 'note says 2011 was read by tract')
+check(f.res.parts.every((p) => p.zonesOk === p.zones), `tract parts add up: ${f.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
+check(f.res.columns.every((c) => c.zones > 0 && c.zones <= c.region * 1.0001 && c.unallocated / c.region < 0.01), 'tract estimates reach the zones and none is lost')
+const pvT = await previewMatches('block', 'inc', 2011)
+check(pvT.n === 3 && pvT.maxDiff < 1e-6, `tract preview equals the run (max diff ${pvT.maxDiff}; ${pvT.source})`)
+
+// The 2010 census year itself: exact 2010 SF1 counts. A table published only by tract in a block-group year (B17001
+// in 2017) is read by tract while the rest stay by block group.
+const f10 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop', 'hhsize'], 2010)
+check(f10.res.vintages.dec === 2010 && f10.res.columns.every((c) => c.dataset === 'dec') && f10.res.parts.every((p) => p.zonesOk === p.zones), '2010 reads exact 2010 SF1 counts, parts add up')
+const pov = await page.evaluate(async (key) => {
+  const cat = window.__catalog
+  const povDef = { id: 'pov', label: 'Poverty', group: '', dataset: 'acs5', table: 'B17001', weight: 'population', complete: true,
+    columns: [{ name: 'POV_BELOW', label: 'Below poverty', terms: [{ v: 'B17001_002E' }] }, { name: 'POV_ABOVE', label: 'Above poverty', terms: [{ v: 'B17001_031E' }] }] }
+  const defs = [povDef, ...cat.CATALOG.filter((d) => d.id === 'inc')]
+  const res = await window.__pipeline.run({ defs, year: 2017, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
+  return res
+}, FAKE_KEY)
+console.log('2017 mixed run notes', pov.notes)
+check(pov.notes.some((n) => n.startsWith('B17001: published by tract only')), 'tract-only table detected and read by tract')
+check(pov.columns.find((c) => c.name === 'POV_BELOW').zones > 0 && pov.columns.find((c) => c.name === 'INC_14999').zones > 0, 'tract and block-group tables both reach the zones')
 
 census.setBlocks(geo.blocks)
 census.setBgs([...new Set(g10.blocks.map((b) => b.slice(0, 12)))])
 const e = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false, census: 2020 }, ['hh', 'inc', 'veh'], 2017)
 console.log('2017 run on 2020 blocks', e.res.ms, 'ms; notes', e.res.notes)
-check(e.res.census === 2020 && e.res.notes.some((n) => n.includes('2010 block groups')), 'chosen 2020 census, with a note on placing blocks')
+check(e.res.census === 2020 && e.res.notes.some((n) => n.includes('placed in the 2010 block group')), 'chosen 2020 census, with a note on placing blocks')
 const incE = e.res.columns.find((c) => c.name === 'INC_14999')
 const incD = d.res.columns.find((c) => c.name === 'INC_14999')
 check(incE.unallocated / incE.region < 0.02, `2010 block groups without a 2020 block point: ${(100 * incE.unallocated / incE.region).toFixed(2)}% of the estimate`)

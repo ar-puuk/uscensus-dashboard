@@ -117,11 +117,17 @@ async function readReleases(): Promise<Releases> {
 /** ACS releases with block groups. */
 export const acsBgYears = (r: Releases) => r.acs.filter((a) => a.bg).map((a) => a.year)
 
-/** The ACS release a target year uses: that year's, or the nearest earlier one with block groups. */
+/**
+ * The ACS release a target year uses: that year's, or the nearest earlier one, from the first census's decade on
+ * (releases before 2010 are on 2000 geography, which TIGERweb no longer serves).
+ */
 export function acsFor(r: Releases, year: number): number | null {
-  const ys = acsBgYears(r).filter((y) => y <= year)
+  const ys = r.acs.map((a) => a.year).filter((y) => y >= r.censuses[0] && y <= year)
   return ys.length ? ys.at(-1)! : null
 }
+
+/** True when an ACS release has block groups on the API; otherwise it is read by tract. */
+export const acsHasBg = (r: Releases, acsYear: number) => !!r.acs.find((a) => a.year === acsYear)?.bg
 
 /** ACS tables use the census geography of their decade: 2013–2019 releases are on 2010 block groups. */
 export const acsGeography = (acsYear: number) => Math.floor(acsYear / 10) * 10

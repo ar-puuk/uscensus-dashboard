@@ -105,17 +105,21 @@ export async function listGroups(path: string): Promise<CensusGroup[]> {
 }
 
 /**
- * Fetch variables for every block group (ACS) or block (Decennial) in the given counties.
+ * Fetch variables for every tract or block group (ACS) or block (Decennial) in the given counties.
  * Returns rows keyed by full GEOID. The API allows 50 variables per request, so wide requests are split.
+ * Variables that came back empty everywhere (an ACS table published only by tract, asked for by block group) are
+ * added to `empty` when it is given.
  */
 export async function fetchSmallArea(
   path: string,
-  level: 'block group' | 'block',
+  level: 'tract' | 'block group' | 'block',
   vars: string[],
   counties: CountyRef[],
   key: string,
   onProgress?: (done: number, total: number) => void,
+  empty?: Set<string>,
 ): Promise<Map<string, Record<string, number>>> {
+  const seen = new Set<string>()
   const out = new Map<string, Record<string, number>>()
   const parts = chunk([...new Set(vars)], 48)
   const jobs = counties.flatMap((c) => parts.map((p) => ({ c, p })))
@@ -124,17 +128,18 @@ export async function fetchSmallArea(
   const run = async ({ c, p }: { c: CountyRef; p: string[] }) => {
     const url =
       `${API}/${path}?get=${p.join(',')}` +
-      `&for=${encodeURIComponent(level)}:*&in=state:${c.state}&in=county:${c.county}&in=tract:*&key=${key}`
+      `&for=${encodeURIComponent(level)}:*&in=state:${c.state}&in=county:${c.county}${level === 'tract' ? '' : '&in=tract:*'}&key=${key}`
     const rows = await getJson<string[][]>(url).catch(async (e) => {
       throw await asKeyError(e)
     })
     const [head, ...body] = rows
     const idx = (n: string) => head.indexOf(n)
-    const geoCols = level === 'block' ? ['state', 'county', 'tract', 'block'] : ['state', 'county', 'tract', 'block group']
+    const geoCols = level === 'block' ? ['state', 'county', 'tract', 'block'] : level === 'tract' ? ['state', 'county', 'tract'] : ['state', 'county', 'tract', 'block group']
     for (const r of body) {
       const geoid = geoCols.map((g) => r[idx(g)]).join('')
       const rec = out.get(geoid) ?? {}
       for (const v of p) {
+        if (r[idx(v)] !== null) seen.add(v)
         const n = Number(r[idx(v)])
         // The API uses large negative sentinels for suppressed or unavailable values.
         rec[v] = Number.isFinite(n) && n > -100000000 ? n : 0
@@ -149,6 +154,7 @@ export async function fetchSmallArea(
       while (queue.length) await run(queue.shift()!)
     }),
   )
+  if (empty) for (const v of new Set(vars)) if (!seen.has(v)) empty.add(v)
   return out
 }
 
