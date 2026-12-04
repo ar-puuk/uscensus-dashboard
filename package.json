@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json",
     "test": "vitest run",
-    "e2e": "node e2e/smoke.mjs"
+    "e2e": "node e2e/ui-smoke.mjs"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev128.0",

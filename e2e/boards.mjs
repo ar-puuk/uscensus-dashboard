@@ -2,7 +2,7 @@
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
-const dir = path.resolve('../.design-canvas/root/project')
+const dir = path.resolve(import.meta.dirname, '../.design-canvas/root/project')
 const out = path.resolve('e2e/out/boards')
 const b = await chromium.launch()
 for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.dc.html') && !f.includes('light'))) {
