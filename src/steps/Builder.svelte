@@ -2,18 +2,40 @@
   import { onDestroy, onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { app, fmtNum } from '../lib/state.svelte'
-  import { decInCensus, previewDef, type PreviewResult } from '../lib/pipeline'
+  import { previewDef, type PreviewResult } from '../lib/pipeline'
+  import { acsFor, censusFor } from '../lib/releases'
+  import { versionFor, versionKey, versionName, versionsOf, withVersions } from '../lib/versions'
   import { acsPath, decPath, groupVariables, listGroups, type CensusGroup } from '../lib/census'
-  import { binValues, buildColumns, buildDef, defaultRules, isComplete, parseTable, type ParsedTable } from '../lib/builder'
-  import type { DimRule, ExtraLines, VariableDef, Weight } from '../lib/types'
+  import { binValues, buildColumns, defaultRules, isComplete, parseTable, type ParsedTable } from '../lib/builder'
+  import type { BuilderRecipe, DimRule, ExtraLines, OutColumn, VariableDef, Version, Weight } from '../lib/types'
 
   type Ds = 'acs5' | 'dec'
-  // Decennial tables come from the census the run uses; a variable built from the other census opens in its own.
-  const editingRaw = app.editing
-  const decCensus = editingRaw?.dataset === 'dec' && !decInCensus(editingRaw, app.census) ? (editingRaw.census ?? 2020) : app.census
-  const editing = editingRaw?.dataset === 'dec' ? (decInCensus(editingRaw, decCensus) ?? editingRaw) : editingRaw
-  let dataset = $state<Ds>(editing?.dataset === 'dec' ? 'dec' : 'acs5')
-  let groups = $state<Record<Ds, CensusGroup[] | null>>({ acs5: null, dec: null })
+  /** One version being edited: its source and years, and the table and lines it was last left with. */
+  interface Draft {
+    dataset: Ds
+    census?: number
+    from?: number
+    to?: number
+    table: string | null
+    recipe: BuilderRecipe | null
+    columns: OutColumn[]
+    weight: Weight
+    complete?: boolean
+  }
+  const editing = app.editing
+  const startVersions = editing && (editing.dataset === 'acs5' || editing.dataset === 'dec') ? versionsOf(editing) : []
+  let drafts = $state<Draft[]>(
+    startVersions.length
+      ? startVersions.map((v) => ({ ...v, recipe: v.recipe ?? null }))
+      : [{ dataset: 'acs5', table: null, recipe: null, columns: [], weight: 'households' }],
+  )
+  // Open the version the current year reads.
+  const opened = editing && startVersions.length ? versionFor(editing, app.census, app.year, app.plan.acs) : null
+  let cur = $state(opened ? Math.max(0, startVersions.findIndex((v) => versionKey(v) === versionKey(opened))) : 0)
+  const draft = $derived(drafts[cur])
+  const dataset = $derived<Ds>(draft.dataset)
+  const decCensus = $derived(draft.census ?? app.census)
+  let groups = $state<Record<string, CensusGroup[] | null>>({})
   let q = $state('')
   let suggestOpen = $state(false)
   let loading = $state(false)
@@ -28,6 +50,7 @@
   let names = $state<Record<string, string>>({})
   let shares = $state(!!editing?.shares)
   let moe = $state(!!editing?.moe)
+  label = editing?.label ?? ''
   let extra = $state<ExtraLines[]>([])
 
   // Lines are moved between output columns by dragging, or by picking one (click / keyboard) and then "Move here".
@@ -37,7 +60,7 @@
   // "Add column" editor
   let adding = $state<{ index: number | null; name: string; label: string; lines: string[]; q: string } | null>(null)
 
-  const OFTEN: Record<Ds, [string, string][]> = {
+  const OFTEN: Record<Ds, [string, string][]> = $derived({
     acs5: [
       ['B01001', 'Sex by age'],
       ['B08201', 'Household size by vehicles'],
@@ -64,23 +87,25 @@
             ['P5', 'Hispanic or Latino by race'],
             ['P18', 'Household type'],
           ],
-  }
+  })
 
-  const acsYear = app.plan.acs ?? app.latestYear
-  const path = (d: Ds) => (d === 'acs5' ? acsPath(acsYear) : decPath(decCensus))
+  /** ACS release whose metadata a version's tables are read from: the last of its range, or the year's release. */
+  const acsYearOf = (d: Draft) => Math.min(d.to ?? d.from ?? app.plan.acs ?? app.latestYear, app.latestYear)
+  const pathOf = (d: Draft) => (d.dataset === 'acs5' ? acsPath(acsYearOf(d)) : decPath(d.census ?? app.census))
+  const path = $derived(pathOf(draft))
 
-  async function ensureGroups(d: Ds) {
-    if (groups[d]) return
+  async function ensureGroups(p: string) {
+    if (groups[p]) return
     try {
-      const g = await listGroups(path(d))
-      groups = { ...groups, [d]: g.filter((x) => /^[A-Z]+\d/.test(x.name)) }
+      const g = await listGroups(p)
+      groups = { ...groups, [p]: g.filter((x) => /^[A-Z]+\d/.test(x.name)) }
     } catch {
       /* typeahead is optional */
     }
   }
 
   const suggestions = $derived.by(() => {
-    const list = groups[dataset]
+    const list = groups[path]
     const s = q.trim().toLowerCase()
     if (!list || !s) return []
     const words = s.split(/\s+/)
@@ -92,38 +117,34 @@
 
   const niceConcept = (c: string) => c.replace(/\s*\(in \d{4} inflation-adjusted dollars\)/i, '').replace(/^[A-Z\s,()-]+$/, (m) => m.charAt(0) + m.slice(1).toLowerCase())
 
-  async function load(id: string, from?: VariableDef | null) {
+  async function load(id: string, r?: BuilderRecipe | null) {
     const name = id.trim().toUpperCase()
     if (!name) return
     loading = true
     err = ''
     suggestOpen = false
     try {
-      const vars = await groupVariables(path(dataset), name)
+      const vars = await groupVariables(path, name)
       if (!vars.length) throw new Error(`${name} has no estimate lines in this dataset.`)
       const t = parseTable(name, vars, niceConcept(vars[0]?.concept ?? ''))
       table = t
       q = name
-      const r = from?.recipe
       if (r && r.table === name && r.rules.length === t.dims.length) {
         rules = r.rules.map((x) => ({ ...x }))
         prefix = r.prefix
         total = !!r.total
         names = { ...(r.names ?? {}) }
         extra = (r.extra ?? []).map((x) => ({ ...x, lines: [...x.lines] }))
-        weight = r.weight ?? from!.weight
-        label = from!.label
-        shares = !!(r.shares ?? from!.shares)
-        moe = !!(r.moe ?? from!.moe)
+        weight = r.weight ?? draft.weight
       } else {
         rules = defaultRules(t)
         names = {}
         extra = []
         total = false
-        prefix = from ? (from.columns[0]?.name.split('_')[0] ?? name) : name
-        label = from?.label ?? t.concept
-        weight = from?.weight ?? 'households'
+        prefix = drafts[0].columns[0]?.name.split('_')[0] ?? name
+        weight = draft.weight
       }
+      if (!label) label = t.concept
     } catch (e) {
       err = String((e as Error)?.message ?? e)
       table = null
@@ -132,18 +153,97 @@
     }
   }
 
-  onMount(() => {
-    ensureGroups(dataset)
-    if (editing && (editing.dataset === 'acs5' || editing.dataset === 'dec')) load(editing.table, editing)
-  })
-
-  function switchDataset(d: Ds) {
-    if (d === dataset) return
-    dataset = d
+  /** Open a version in the editor (its recipe, or nothing for lines the catalog set). */
+  function open(i: number) {
+    cur = i
     table = null
-    q = ''
-    ensureGroups(d)
+    err = ''
+    q = drafts[i].table ?? ''
+    ensureGroups(pathOf(drafts[i]))
+    const r = drafts[i].recipe
+    if (r) load(r.table, r)
   }
+
+  onMount(() => open(cur))
+
+  /** Keep what the editor holds in the current version before leaving it. */
+  function stash() {
+    if (!table || !recipe) return
+    drafts[cur] = {
+      ...drafts[cur],
+      table: table.table,
+      recipe: $state.snapshot(recipe) as BuilderRecipe,
+      columns: $state.snapshot(columns) as OutColumn[],
+      weight: dataset === 'acs5' ? weight : /^H/.test(table.table) ? 'households' : 'population',
+      complete: !total && !extra.length && complete,
+    }
+  }
+
+  function goTo(i: number) {
+    if (i === cur) return
+    stash()
+    open(i)
+  }
+
+  /** Change the current version's source (its table is then picked again). */
+  function setKind(k: Pick<Draft, 'dataset' | 'census' | 'from' | 'to'>) {
+    drafts[cur] = { dataset: k.dataset, census: k.census, from: k.from, to: k.to, table: null, recipe: null, columns: [], weight: drafts[cur].weight }
+    open(cur)
+  }
+
+  /** Change an ACS version's years without losing its table. */
+  function setYears(from?: number, to?: number) {
+    stash()
+    drafts[cur] = { ...drafts[cur], from, to }
+    ensureGroups(pathOf(drafts[cur]))
+  }
+
+  function addVersion(k: Pick<Draft, 'dataset' | 'census' | 'from' | 'to'>) {
+    stash()
+    drafts = [...drafts, { ...k, table: null, recipe: null, columns: [], weight: drafts[0].weight }]
+    open(drafts.length - 1)
+    adding_version = false
+  }
+
+  function removeVersion(i: number) {
+    stash()
+    drafts = drafts.filter((_, j) => j !== i)
+    open(Math.min(cur > i ? cur - 1 : cur, drafts.length - 1))
+  }
+
+  /** Rebuild a version the catalog set by hand from its table, with the builder's controls. */
+  function rebuild() {
+    if (draft.table) load(draft.table, null)
+  }
+
+  let adding_version = $state(false)
+  const ACS_YEARS = $derived(app.releases.acs.map((a) => a.year).filter((y) => y >= app.releases.censuses[0]))
+  const used = $derived(new Set(drafts.map(versionKey)))
+  /** Kinds a version can still be added as (a ranged ACS version can be added more than once). */
+  const addable = $derived<Pick<Draft, 'dataset' | 'census' | 'from' | 'to'>[]>([
+    ...app.releases.censuses.filter((c) => !used.has(`dec${c}`)).map((c) => ({ dataset: 'dec' as const, census: c })),
+    ...(used.has('acs-') ? [] : [{ dataset: 'acs5' as const }]),
+    { dataset: 'acs5' as const, from: app.plan.acs ?? app.latestYear, to: app.plan.acs ?? app.latestYear },
+  ])
+  /** The variable's output names, set by its first version; the others line up with them by position. */
+  const primaryNames = $derived(cur === 0 ? null : drafts[0].columns.map((c) => c.name))
+  const versionsNow = $derived(drafts.map((d, i): Version => ({ dataset: d.dataset, census: d.census, from: d.from, to: d.to, table: (i === cur && table ? table.table : d.table) ?? '', weight: d.weight, columns: i === cur && table ? columns : d.columns })))
+  /** Which version each target year reads, for the year strip. */
+  const strip = $derived.by(() => {
+    if (!versionsNow.length) return []
+    const probe = withVersions({ id: 'strip', label: '', group: '', dataset: versionsNow[0].dataset, table: '', weight: 'population', columns: versionsNow[0].columns }, versionsNow)
+    const all = versionsOf(probe)
+    return app.years.map((y) => {
+      const census = censusFor(app.releases, y, app.options.census)
+      const acs = acsFor(app.releases, y)
+      const v = versionFor(probe, census, y, acs)
+      const i = v ? all.findIndex((x) => x === v || versionKey(x) === versionKey(v)) : -1
+      return { y, i, text: v ? `${y}: ${versionName(v)}${v.table ? ` · ${v.table}` : ''}${v.dataset === 'acs5' && acs ? ` (ACS ${acs})` : v.dataset === 'dec' && y !== census ? ` (${census} counts)` : ''}` : `${y}: no version, skipped` }
+    })
+  })
+  const yearsOf = (i: number) => strip.filter((x) => x.i === i).map((x) => x.y)
+  const span = (ys: number[]) => (ys.length ? (ys.length === 1 ? `${ys[0]}` : `${ys[0]}–${ys.at(-1)}`) : 'no years')
+  const misfit = (i: number) => i > 0 && drafts[0].columns.length > 0 && versionsNow[i].columns.length > 0 && versionsNow[i].columns.length !== versionsNow[0].columns.length
 
   function setMode(i: number, mode: DimRule['mode']) {
     const d = table!.dims[i]
@@ -222,7 +322,12 @@
     adding.lines = adding.lines.includes(v) ? adding.lines.filter((x) => x !== v) : [...adding.lines, v]
   }
 
-  const columns = $derived(table && recipe ? buildColumns(table, recipe) : [])
+  const columns = $derived.by(() => {
+    if (!table || !recipe) return []
+    const cs = buildColumns(table, recipe)
+    // Later versions write the first version's columns: names by position.
+    return primaryNames ? cs.map((c, i) => ({ ...c, name: primaryNames[i] ?? c.name })) : cs
+  })
   const complete = $derived(table ? isComplete(table, rules) : false)
   const usedLeaves = $derived(new Set(columns.flatMap((c) => c.terms.map((t) => t.v))))
   const dupNames = $derived(columns.map((c) => c.name).filter((n, i, a) => a.indexOf(n) !== i))
@@ -291,14 +396,42 @@
     if (raw.startsWith('v:')) moveUnit(raw.slice(2), to)
   }
 
+  /** Versions that still need a table, or whose columns do not line up with the first version's. */
+  const unfinished = $derived(drafts.map((d, i) => ({ d, i })).filter(({ d, i }) => !(i === cur && table ? columns.length : d.columns.length)))
+  const misfits = $derived(drafts.map((_, i) => i).filter(misfit))
+
   function save() {
-    if (!table || !recipe) return
-    const def = buildDef(table, $state.snapshot(recipe) as typeof recipe, label.trim() || table.concept)
+    stash()
+    if (unfinished.length || misfits.length) return
+    const first = drafts[0]
+    const vs: Version[] = drafts.map((d) => ({
+      dataset: d.dataset,
+      ...(d.dataset === 'dec' ? { census: d.census ?? app.census } : { ...(d.from != null ? { from: d.from, to: d.to } : {}) }),
+      table: d.table!,
+      weight: d.weight,
+      columns: d.columns,
+      complete: d.complete,
+      ...(d.recipe ? { recipe: d.recipe } : {}),
+    }))
+    const r = first.recipe
+    const base: VariableDef = {
+      id: editing?.custom ? editing.id : `custom_${versionKey(first).replace(/-$/, '')}_${first.table}_${(r?.prefix ?? first.columns[0]?.name ?? 'X').replace(/[^A-Za-z0-9]/g, '')}`.toLowerCase(),
+      label: label.trim() || first.table || 'Custom variable',
+      group: 'My variables',
+      dataset: first.dataset,
+      table: first.table!,
+      weight: first.weight,
+      columns: first.columns,
+      shares: shares || undefined,
+      moe: moe && drafts.some((d) => d.dataset === 'acs5') ? true : undefined,
+      custom: true,
+    }
+    const def = withVersions(base, vs)
     app.saveCustom(def)
     // Editing a catalog row replaces it in the selection with the customised copy.
     if (editing && !editing.custom && editing.id !== def.id) app.toggle(editing.id, false)
     if (editing?.custom && editing.id !== def.id) app.removeCustom(editing.id)
-    app.toast('ok', `${def.label}: ${def.columns.length} columns added to My variables.`)
+    app.toast('ok', `${def.label}: ${def.columns.length} columns${vs.length > 1 ? ` in ${vs.length} versions` : ''} saved to My variables.`)
     app.editing = null
     app.step = 'variables'
   }
@@ -314,7 +447,10 @@
   let previewErr = $state('')
   let previewTimer: ReturnType<typeof setTimeout> | undefined
   let previewSeq = 0
-  const previewSig = $derived(table ? JSON.stringify([dataset, table.table, weight, app.options.allocation, app.year, columns.map((c) => [c.name, c.terms])]) : '')
+  /** The year the preview is computed for: the current year when this version is the one it reads, else its latest. */
+  const previewYear = $derived(yearsOf(cur).includes(app.year) ? app.year : (yearsOf(cur).at(-1) ?? (dataset === 'dec' ? decCensus : app.year)))
+  const previewCensus = $derived(dataset === 'dec' ? decCensus : app.options.census)
+  const previewSig = $derived(table ? JSON.stringify([dataset, decCensus, table.table, weight, app.options.allocation, previewYear, previewCensus, columns.map((c) => [c.name, c.terms])]) : '')
   $effect(() => {
     const sig = previewSig
     clearTimeout(previewTimer)
@@ -324,17 +460,17 @@
       previewBusy = true
       previewErr = ''
       try {
-        const def = { id: 'preview', label, group: '', dataset, ...(dataset === 'dec' ? { census: decCensus } : {}), table: table!.table, weight: dataset === 'acs5' ? weight : 'population', columns: $state.snapshot(columns) } as VariableDef
+        const def = { id: 'preview', label, group: '', dataset, ...(dataset === 'dec' ? { census: decCensus } : {}), table: table!.table, weight: dataset === 'acs5' ? weight : /^H/.test(table!.table) ? 'households' : 'population', columns: $state.snapshot(columns) } as VariableDef
         const res = await previewDef({
           def,
           lines: [...table!.leaves.map((l) => l.v), ...(table!.total ? [table!.total] : [])],
           key: app.key.trim(),
           geoKey: app.geoKey,
           bbox: app.zones!.bbox,
-          year: app.year,
+          year: previewYear,
           idField: app.idField,
           allocation: app.options.allocation,
-          census: app.options.census,
+          census: previewCensus,
         })
         if (seq === previewSeq) preview = res
       } catch (e) {
@@ -358,10 +494,52 @@
         <p class="lead">Pick any table. Its dimensions are read from the Census labels, so the same controls work for age, vehicles, tenure, commute mode or anything else.</p>
       </div>
 
+      <section class="vers card">
+        <div class="vh">
+          <h2>Versions</h2>
+          <span class="mono">one table per source and years · the run picks one for each year</span>
+        </div>
+        <div class="vchips">
+          {#each drafts as d, i}
+            {@const t = i === cur && table ? table.table : d.table}
+            <div class="vchip" class:on={i === cur} class:bad={misfit(i)}>
+              <button class="vb" type="button" aria-pressed={i === cur} onclick={() => goTo(i)}>
+                <i class="sw" style:background={COLORS[i % COLORS.length]}></i>
+                <span class="vn">{versionName(d)}{#if i === 0 && drafts.length > 1}<small> · names</small>{/if}</span>
+                <span class="mono vt">{t ?? 'pick a table'}</span>
+                <small class="mono vy">{span(yearsOf(i))}</small>
+              </button>
+              {#if drafts.length > 1}<button class="mini" type="button" aria-label="Remove the {versionName(d)} version" title="Remove this version" onclick={() => removeVersion(i)}><Icon name="x" size={12} /></button>{/if}
+            </div>
+          {/each}
+          <div class="vadd">
+            <button class="btn sm outline" type="button" aria-expanded={adding_version} onclick={() => (adding_version = !adding_version)}><Icon name="plus" size={13} />Add version</button>
+            {#if adding_version}
+              <ul class="vmenu card">
+                {#each addable as k}
+                  <li><button type="button" onclick={() => addVersion(k)}>{k.from != null ? 'ACS for some years…' : k.dataset === 'acs5' ? 'ACS, all years' : `${k.census} census`}</button></li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        </div>
+        <div class="ystrip" role="list" aria-label="Version each target year reads">
+          {#each strip as x (x.y)}
+            <span role="listitem" class="yc" class:none={x.i < 0} class:here={x.y === app.year} style:--c={x.i >= 0 ? COLORS[x.i % COLORS.length] : undefined} title={x.text}>{String(x.y).slice(2)}</span>
+          {/each}
+        </div>
+        {#if strip.some((x) => x.i < 0)}
+          <p class="vnote">No version for {span(strip.filter((x) => x.i < 0).map((x) => x.y))}{strip.filter((x) => x.i < 0).length > 2 && strip.filter((x) => x.i < 0).some((x, k, a) => k && x.y !== a[k - 1].y + 1) ? ' (some years)' : ''}: the variable is skipped there.</p>
+        {/if}
+      </section>
+
       <div class="pick">
-        <div class="seg" role="group" aria-label="Dataset">
-          <button type="button" aria-pressed={dataset === 'acs5'} onclick={() => switchDataset('acs5')}>ACS 5-year</button>
-          <button type="button" aria-pressed={dataset === 'dec'} onclick={() => switchDataset('dec')}>Decennial {decCensus}</button>
+        <div class="seg" role="group" aria-label="Source of this version">
+          <button type="button" aria-pressed={dataset === 'acs5'} onclick={() => dataset !== 'acs5' && setKind(used.has('acs-') ? { dataset: 'acs5', from: app.plan.acs ?? app.latestYear, to: app.plan.acs ?? app.latestYear } : { dataset: 'acs5' })}>ACS 5-year</button>
+          {#each app.releases.censuses as c}
+            {@const mine = dataset === 'dec' && decCensus === c}
+            <button type="button" aria-pressed={mine} disabled={!mine && used.has(`dec${c}`)} title={!mine && used.has(`dec${c}`) ? `Another version is the ${c} census` : undefined} onclick={() => !mine && setKind({ dataset: 'dec', census: c })}>Census {c}</button>
+          {/each}
           <button type="button" disabled title="LEHD downloads need a relay; planned">LODES</button>
           <button type="button" disabled title="Needs a CTPP key; planned">CTPP</button>
         </div>
@@ -386,6 +564,26 @@
           {/if}
         </div>
       </div>
+      {#if dataset === 'acs5'}
+        <div class="yrs">
+          <span>Used for</span>
+          <select class="select sm" aria-label="ACS releases this version is used for" value={draft.from == null ? 'all' : 'range'}
+            onchange={(e) => (e.currentTarget.value === 'all' ? setYears() : setYears(app.plan.acs ?? app.latestYear, app.plan.acs ?? app.latestYear))}>
+            <option value="all" disabled={draft.from != null && used.has('acs-')}>every ACS release</option>
+            <option value="range">ACS releases from</option>
+          </select>
+          {#if draft.from != null}
+            <select class="select sm" aria-label="First release" value={draft.from} onchange={(e) => setYears(+e.currentTarget.value, Math.max(+e.currentTarget.value, draft.to ?? 0))}>
+              {#each ACS_YEARS as y}<option value={y}>{y}</option>{/each}
+            </select>
+            <span>to</span>
+            <select class="select sm" aria-label="Last release" value={draft.to} onchange={(e) => setYears(Math.min(draft.from ?? +e.currentTarget.value, +e.currentTarget.value), +e.currentTarget.value)}>
+              {#each ACS_YEARS as y}<option value={y}>{y}</option>{/each}
+            </select>
+          {/if}
+          <small>tables listed from ACS {acsYearOf(draft)}{draft.from == null ? ' (the year’s release)' : ''}</small>
+        </div>
+      {/if}
       <div class="often">
         <span>Often used:</span>
         {#each OFTEN[dataset] as [id, name]}
@@ -462,7 +660,7 @@
           </section>
 
           <section class="outs">
-            <div class="oh"><h2>Output columns · {columns.length}</h2><button class="btn sm outline" type="button" onclick={() => startAdd()}><Icon name="plus" size={13} />Add column</button></div>
+            <div class="oh"><h2>Output columns · {columns.length}{#if primaryNames && columns.length !== primaryNames.length}<span class="badge bad">the first version has {primaryNames.length}</span>{/if}</h2><button class="btn sm outline" type="button" onclick={() => startAdd()}><Icon name="plus" size={13} />Add column</button></div>
             {#each columns as c, k (k)}
               {@const gen = generated[k]?.name ?? c.name}
               {@const xi = k - extraStart}
@@ -494,6 +692,7 @@
                       class="input sm mono"
                       class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
                       value={c.name}
+                      disabled={!!primaryNames}
                       aria-label="Column name for {c.label}"
                       onchange={(e) => {
                         const v = e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
@@ -556,6 +755,15 @@
             {#if clash.length}<div class="alert warn"><Icon name="alert" />Already used by another selected variable: {clash.join(', ')}</div>{/if}
           </section>
         </div>
+      {:else if !loading && !err && draft.columns.length && !draft.recipe}
+        <div class="fixed card">
+          <div class="dsh"><h2>{draft.table}: lines set by the catalog</h2><button class="btn sm outline" type="button" onclick={rebuild}>Rebuild from {draft.table}</button></div>
+          <ul>
+            {#each draft.columns as c, k}
+              <li><span class="mono">{drafts[0].columns[k]?.name ?? c.name}</span><span>{c.label}</span><span class="mono ocf">{c.terms.map((t) => `${t.sign === -1 ? '− ' : ''}${t.v.replace(/[EN]$/, '')}`).join(' + ')}</span></li>
+            {/each}
+          </ul>
+        </div>
       {:else if !loading && !err}
         <div class="placeholder card">
           <Icon name="sliders" size={22} />
@@ -568,7 +776,11 @@
   <aside>
     <div class="body scroll">
       <label class="fld">Name in your catalog<input class="input" bind:value={label} placeholder="e.g. Population by age" /></label>
-      <label class="fld">Column prefix<input class="input mono" bind:value={prefix} oninput={() => (names = {})} /></label>
+      {#if primaryNames}
+        <div class="fld">Column names<small>Set by the first version ({versionName(drafts[0])}); this version's columns line up with them by position.</small></div>
+      {:else}
+        <label class="fld">Column prefix<input class="input mono" bind:value={prefix} oninput={() => (names = {})} /></label>
+      {/if}
       {#if dataset === 'acs5'}
         <label class="fld">
           Split block groups to blocks by
@@ -581,7 +793,7 @@
           <small>Use population for person tables (age, poverty, race); households for household tables.</small>
         </label>
       {:else}
-        <div class="fld">Allocation<small>Decennial tables are read at block level, so they are counted exactly; no split needed.</small></div>
+        <div class="fld">Allocation<small>Census tables are read at block level and counted exactly. Tables published only for tracts (PCT tables) are split to blocks by {table?.table.startsWith('H') ? 'households' : 'population'}.</small></div>
       {/if}
       <div class="fld">
         <h3 class="eyebrow">Write</h3>
@@ -620,12 +832,189 @@
     </div>
     <div class="footer">
       <button class="btn ghost" type="button" onclick={cancel}>Cancel</button>
-      <button class="btn primary" type="button" disabled={!table || !columns.length || dupNames.length > 0} onclick={save}><Icon name="plus" size={15} />{editing ? 'Save' : 'Add'} {columns.length} columns</button>
+      {#if unfinished.length || misfits.length}
+        <span class="why">{unfinished.length ? `Pick a table for ${unfinished.map(({ d }) => versionName(d)).join(', ')}, or remove it` : `${misfits.map((i) => versionName(drafts[i])).join(', ')}: ${versionsNow[misfits[0]].columns.length} columns, the first version has ${versionsNow[0].columns.length}`}</span>
+      {/if}
+      <button class="btn primary" type="button" disabled={unfinished.length > 0 || misfits.length > 0 || dupNames.length > 0} onclick={save}><Icon name="plus" size={15} />{editing ? 'Save' : 'Add'} {versionsNow[0].columns.length} column{versionsNow[0].columns.length === 1 ? '' : 's'}{drafts.length > 1 ? ` · ${drafts.length} versions` : ''}</button>
     </div>
   </aside>
 </div>
 
 <style>
+  .vers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .vh {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .vh h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  .vh .mono {
+    font-size: 11px;
+    color: var(--muted2);
+  }
+  .vchips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .vchip {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding-right: 4px;
+  }
+  .vchip.on {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .vchip.bad {
+    border-color: var(--bad);
+  }
+  .vb {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 8px;
+    align-items: center;
+    padding: 7px 10px;
+    background: none;
+    border: 0;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .vb .sw {
+    grid-row: span 2;
+  }
+  .vn {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .vn small {
+    font-weight: 400;
+    color: var(--muted2);
+  }
+  .vt,
+  .vy {
+    font-size: 11px;
+    color: var(--muted2);
+  }
+  .vy {
+    grid-column: 2;
+  }
+  .vt {
+    grid-column: 2;
+  }
+  .vadd {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .vmenu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 5;
+    margin: 4px 0 0;
+    padding: 4px;
+    list-style: none;
+    min-width: 190px;
+  }
+  .vmenu button {
+    width: 100%;
+    padding: 7px 10px;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    text-align: left;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .vmenu button:hover {
+    background: var(--accent-soft);
+  }
+  .ystrip {
+    display: flex;
+    gap: 2px;
+  }
+  .yc {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 0 2px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--c) 35%, transparent);
+    border-bottom: 2px solid var(--c);
+    font-family: var(--mono);
+    font-size: 10px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .yc.none {
+    background: var(--bad-bg);
+    border-bottom-color: var(--bad);
+    color: var(--bad);
+  }
+  .yc.here {
+    outline: 1.5px solid var(--text, currentColor);
+    outline-offset: 1px;
+    font-weight: 600;
+  }
+  .vnote {
+    margin: 0;
+    font-size: 12px;
+    color: var(--bad);
+  }
+  .yrs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  .yrs .select {
+    width: auto;
+    min-width: 0;
+  }
+  .yrs small {
+    color: var(--muted2);
+    font-size: 11.5px;
+  }
+  .fixed {
+    padding: 14px 16px;
+  }
+  .fixed ul {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fixed li {
+    display: grid;
+    grid-template-columns: 110px 1fr auto;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+  }
+  .why {
+    flex: 1;
+    font-size: 12px;
+    color: var(--bad);
+  }
+  .badge.bad {
+    margin-left: 8px;
+    background: var(--bad-bg);
+    color: var(--bad);
+  }
   .movehere {
     border-style: dashed;
   }

@@ -4,6 +4,7 @@ import { KeyError, pool } from './fetcher'
 import { layerPoints, pointLayerName, pointLayerYear, publicSchools, schoolYearFor, schoolYearLabel, type PointLayer, type School } from './nces'
 import { acsFor, acsHasBg, acsGeography, censusFor, lastCensus, loadReleases, pepYearFor, type Releases } from './releases'
 import { blockGroupPolygons, blockPoints, countiesFor } from './tiger'
+import { asVersion, versionFor, versionName, versionsOf } from './versions'
 import type { CountyRef, OutColumn, RunOptions, VariableDef, Weight } from './types'
 
 export interface RunInput {
@@ -369,28 +370,19 @@ async function buildShares(p: string, blockTbl: string, decTable: string, cols: 
 }
 
 /**
- * A Decennial definition in a given census's codes: as written, from its `byCensus` alternative, or null when it
- * has none for that census (a table built from the other census).
- */
-export function decInCensus(d: VariableDef, census: number): VariableDef | null {
-  if (d.dataset !== 'dec') return d
-  if ((d.census ?? 2020) === census) return d
-  const alt = d.byCensus?.[census]
-  return alt ? { ...d, table: alt.table, columns: alt.columns.map((c, i) => ({ ...c, name: d.columns[i]?.name ?? c.name })), census } : null
-}
-
-/**
- * A definition as a run for this year uses it. A Decennial variable with an ACS version reads the target year's ACS
- * block groups (split to blocks by the census's counts) in every year but the census year itself; otherwise it is the
- * census's block count, in that census's codes.
+ * A definition as a run for this year reads it: the version for the year (see versions.ts), or null when it has none
+ * (built from one census only, and run with the other census's blocks).
  */
 export function defForYear(d: VariableDef, census: number, year: number, acs: number | null): VariableDef | null {
-  if (d.dataset === 'dec' && d.acsYears && year !== census && acs) {
-    const a = d.acsYears
-    const { byCensus: _b, acsYears: _a, census: _c, ...rest } = d
-    return { ...rest, dataset: 'acs5', table: a.table, weight: a.weight, columns: a.columns.map((c, i) => ({ ...c, name: d.columns[i]?.name ?? c.name })) }
-  }
-  return decInCensus(d, census)
+  if (d.dataset !== 'acs5' && d.dataset !== 'dec') return d
+  const v = versionFor(d, census, year, acs)
+  return v ? asVersion(d, v) : null
+}
+
+/** Why a variable has no version for a year, and what to do about it. */
+export function noVersion(d: VariableDef, year: number, census: number, acs: number | null): string {
+  const have = versionsOf(d).map(versionName).join(', ')
+  return `it has versions for ${have}, and none for ${year} (${census} census blocks${acs ? `, ACS ${acs}` : ', no ACS release'}). Add one in the builder.`
 }
 
 /** The census, ACS release and Population Estimates year a run uses for a target year. */
@@ -439,10 +431,7 @@ export async function availability(
   const census = plan.census
   if (d.dataset !== 'acs5' && d.dataset !== 'dec') return null
   const r = defForYear(d, census, year, plan.acs)
-  if (!r) {
-    const from = d.census ?? 2020
-    return { source: `the ${census} census`, level: null, coarse: false, flag: `not in ${census} codes`, detail: `Built from the ${from} census; this year uses ${census} blocks. Rebuild it for ${census}.` }
-  }
+  if (!r) return { source: `${census} census${plan.acs ? ` or ACS ${plan.acs}` : ''}`, level: null, coarse: false, flag: `no ${year} version`, detail: `${d.label}: ${noVersion(d, year, census, plan.acs)}` }
   const acs = r.dataset === 'acs5'
   if (acs && !plan.acs) return { source: 'ACS', level: null, coarse: false, flag: 'no ACS', detail: `No ACS 5-year release covers ${year}.` }
   const source = acs ? `ACS ${plan.acs}` : `the ${census} census`
@@ -626,16 +615,12 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const dup = names.find((n, i) => names.indexOf(n) !== i)
   if (dup) throw new Error(`Two selected variables both write a column named ${dup}. Rename one in the builder.`)
 
-  // Decennial definitions in this census's codes; ACS only when a release with block groups covers the year.
+  // Each variable's version for this year: a census's table or an ACS release's (see versions.ts).
   const defs: VariableDef[] = []
   for (const d of input.defs) {
-    if (d.dataset === 'acs5' && !plan.acs) {
-      notes.push(`${d.label}: skipped; no ACS 5-year release covers ${input.year}.`)
-      continue
-    }
     const r = defForYear(d, census, input.year, plan.acs)
     if (!r) {
-      notes.push(`${d.label}: skipped; it was built from the ${d.census ?? 2020} census and this run uses ${census} blocks. Rebuild it for ${census}.`)
+      notes.push(`${d.label}: skipped; ${noVersion(d, input.year, census, plan.acs)}`)
       continue
     }
     defs.push(r)

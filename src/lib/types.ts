@@ -57,8 +57,30 @@ export interface VariableDef {
    * counts. Used in every year that is not the census year itself, when an ACS release with block groups covers it.
    */
   acsYears?: { table: string; weight: Weight; columns: OutColumn[] }
+  /**
+   * Further versions of the variable, one per source and years: a census's table, or an ACS table for every release
+   * or for a range of releases. The definition's own table is the first version; the others write the same output
+   * columns, matched by position. The run picks one per target year (see versions.ts).
+   */
+  versions?: Version[]
   custom?: boolean
   note?: string
+}
+
+/** One version of a variable: the table and lines it is read from for one source and span of years. */
+export interface Version {
+  dataset: 'acs5' | 'dec'
+  /** Census version: the census whose table it is. */
+  census?: number
+  /** ACS version: the first and last release it is used for; both absent = every release no ranged version covers. */
+  from?: number
+  to?: number
+  table: string
+  weight: Weight
+  columns: OutColumn[]
+  complete?: boolean
+  /** Builder settings it was made from; absent for lines set by the catalog. */
+  recipe?: BuilderRecipe
 }
 
 export interface DerivedColumn {

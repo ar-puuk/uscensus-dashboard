@@ -72,7 +72,18 @@ defaults cover the time before the catalog answers.
 - **Weights fall back** where a block group has none of a weight in the census (ACS group quarters where the census
   counted none, households in a block group or tract that was empty): group quarters → population → housing units,
   households → housing units → population. The amount split that way is reported in the run notes.
-- **Decennial variables are written in 2020 DHC codes**, with a `byCensus[2010]` copy in SF1 codes for the curated ones.
+- **A variable has versions by source and year** (`src/lib/versions.ts`). Tables are added, split and renumbered over
+  time, so a variable can name a table for each census and for each span of ACS releases: its own table is the first
+  version and sets the output names; the others (`versions`) write the same columns, matched by position. A run reads,
+  for its year: the census's version in a census year; else the ACS version whose range covers the year's release,
+  else the all-years ACS version; else the census's version (its counts as of the census); else nothing, and the
+  variable is skipped with a note and flagged on the Variables step ("no 2015 version"). The catalog's forms
+  (`byCensus` in the other census's codes, `acsYears` for the ACS version of a census count) are read as versions, so
+  curated rows open in the builder with all their versions. The builder edits one version at a time, adds and removes
+  versions, sets an ACS version's releases, and shows a strip of target years coloured by the version each reads.
+  2010 SF1 tables (`H013002` line codes) can be built from like ACS and DHC tables.
+- **Empty answers are not cached.** A Census table with a header and no rows is not kept in the response cache (the
+  API answers "no data" with 204), so a passing gap cannot stick to a URL.
   A builder variable keeps the census it was read from; a run on the other census skips it with a note.
 - **Population Estimates** now matter only for census counts used in another year (keyless TIGERweb counts, tables
   built from the census, 2011–2012). They **only scale forward**, within the census's own series: vintage 2019 `pep/population` for 2010

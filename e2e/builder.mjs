@@ -101,6 +101,49 @@ await shot('9b-review')
 const r = await page.evaluate(() => window.__db.query(`SELECT sum("AGE_U5")::DOUBLE AS u5, count(*) AS n FROM result`))
 check(r[0].u5 > 0, `run wrote AGE_U5 (sum ${r[0].u5} over ${r[0].n} zones)`)
 
+// 4b. Versions: one variable read from ACS B25001 in most years, ACS for 2010–2012 kept separately, and the 2010
+// census's H1 in 2010. Each writes the same column; the year strip shows which one each year reads.
+await page.getByRole('button', { name: /Variables/ }).first().click()
+await page.getByRole('button', { name: /Custom variable/ }).click()
+const tableSearch = page.locator('.tsearch input')
+async function pickTotal(id) {
+  await tableSearch.fill(id)
+  await tableSearch.press('Enter')
+  await page.getByText('Output columns').waitFor({ timeout: 60000 })
+  await page.getByRole('checkbox', { name: /^The table total/ }).check()
+}
+await pickTotal('B25001')
+await page.getByLabel('Column prefix').fill('UNITS')
+await page.getByRole('button', { name: 'Add version' }).click()
+await page.locator('.vmenu').getByRole('button', { name: '2010 census' }).click()
+await pickTotal('H1')
+check((await page.locator('.ocard input').first().inputValue()) === 'UNITS_TOT', 'a later version takes the first version’s column name')
+await page.getByRole('button', { name: 'Add version' }).click()
+await page.locator('.vmenu').getByRole('button', { name: /ACS for some years/ }).click()
+await page.getByLabel('First release').selectOption('2010')
+await page.getByLabel('Last release').selectOption('2012')
+await pickTotal('B25001')
+const strip = Object.fromEntries((await page.locator('.yc').evaluateAll((els) => els.map((e) => e.getAttribute('title')))).map((t) => [t.slice(0, 4), t]))
+console.log('  year strip', strip['2010'], '|', strip['2011'], '|', strip['2017'], '|', strip['2020'])
+check(/2010 census · H1/.test(strip['2010']) && /ACS 2010–2012 · B25001/.test(strip['2011']) && /ACS, all years · B25001/.test(strip['2017']) && /ACS, all years/.test(strip['2020']), 'year strip: 2010 census, ACS 2010–2012, then ACS all years')
+check((await page.locator('.vchip').count()) === 3, 'three version chips')
+await shot('9c-builder-versions')
+await page.getByRole('button', { name: /^(Add|Save) 1 column · 3 versions/ }).click()
+const saved = await page.evaluate(() => window.__app.mine.find((d) => d.columns[0]?.name === 'UNITS_TOT'))
+check(saved && saved.dataset === 'acs5' && saved.versions?.length === 2, `saved with ${saved?.versions?.length} more versions`)
+const byYear = await page.evaluate(async (key) => {
+  const d = window.__app.mine.find((x) => x.columns[0]?.name === 'UNITS_TOT')
+  const out = {}
+  for (const year of [2010, 2011, 2024]) {
+    const r = await window.__pipeline.run({ defs: [d], year, key, bbox: window.__s?.bbox ?? window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
+    out[year] = { dataset: r.columns[0]?.dataset, zones: r.columns[0]?.zones, notes: r.notes }
+  }
+  return out
+}, 'a'.repeat(40)).catch((e) => ({ error: String(e) }))
+if (byYear.error) check(false, `version runs: ${byYear.error}`)
+else console.log('  notes', JSON.stringify(Object.fromEntries(Object.entries(byYear).map(([y, r]) => [y, r.notes]))))
+if (!byYear.error) check(byYear[2010].dataset === 'dec' && byYear[2011].dataset === 'acs5' && byYear[2024].dataset === 'acs5' && [2010, 2011, 2024].every((y) => byYear[y].zones > 0), `runs read the census in 2010 and ACS in 2011 and 2024 (${[2010, 2011, 2024].map((y) => `${y} ${byYear[y].dataset}`).join(', ')})`)
+
 // 5. Memory breakdown.
 await page.locator('.mem .mh').click()
 check(await page.locator('.mem dt', { hasText: 'Engine' }).isVisible(), 'memory breakdown opens')

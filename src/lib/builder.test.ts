@@ -187,3 +187,17 @@ describe('added columns', () => {
     expect(buildDef(t, recipe).complete).toBe(false)
   })
 })
+
+describe('2010 SF1 tables', () => {
+  it('reads SF1 line codes', () => {
+    const t = parseTable('H13', [
+      { name: 'H013001', label: 'Total' },
+      { name: 'H013002', label: 'Total!!1-person household' },
+      { name: 'H013003', label: 'Total!!2-person household' },
+      { name: 'H013001ERR', label: 'Errata of Total' },
+    ])
+    expect(t.total).toBe('H013001')
+    expect(t.leaves.map((l) => l.v)).toEqual(['H013002', 'H013003'])
+    expect(t.dims[0].title).toBe('Household size')
+  })
+})

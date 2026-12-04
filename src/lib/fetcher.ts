@@ -36,13 +36,16 @@ export async function getJson<T = unknown>(url: string, opts: { cache?: boolean;
         if (/key/i.test(text)) throw new KeyError('invalid')
         throw new Error(`Unexpected HTML from ${new URL(url).host}`)
       }
-      if (useCache) {
+      const parsed = JSON.parse(text) as T
+      // A table with a header and no rows is not kept: the Census API says "no data" with 204, so an empty table is
+      // something passing (a proxy, a test double) and should be asked again next time.
+      if (useCache && !(Array.isArray(parsed) && parsed.length <= 1)) {
         await caches
           .open(CACHE)
           .then((c) => c.put(key, new Response(text, { headers: { 'Content-Type': 'application/json' } })))
           .catch(() => {})
       }
-      return JSON.parse(text) as T
+      return parsed
     } catch (e) {
       // Network errors from a rejected key look like CORS failures; don't hammer the API retrying them.
       if (e instanceof KeyError || (e as Error).name === 'AbortError' || (e as Error).name === 'NotFound' || (e instanceof TypeError && /[?&]key=/.test(url))) throw e

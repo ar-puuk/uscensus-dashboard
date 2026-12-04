@@ -6,6 +6,7 @@
  * column, bin it at breakpoints (numeric dimensions such as age or income), or pick some values (a filter).
  * The result is an ordinary VariableDef, the same shape as the curated catalog, so every output stays editable.
  */
+import { isLine } from './census'
 import type { BuilderRecipe, DimRule, OutColumn, VariableDef } from './types'
 
 export interface TableVariable {
@@ -82,7 +83,8 @@ function guessTitle(values: string[]): string {
 /** Read a table's variables into leaves and dimensions. */
 export function parseTable(table: string, vars: TableVariable[], concept = ''): ParsedTable {
   const rows = vars
-    .filter((x) => /_\d{3}[EN]$/.test(x.name))
+    // ACS and 2020 DHC lines (B19001_002E, H9_002N) or 2010 SF1 lines (H013002).
+    .filter((x) => isLine(x.name))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((x) => ({ v: x.name, path: labelPath(x.label) }))
   const total = rows.find((r) => r.path.length === 0)?.v ?? null

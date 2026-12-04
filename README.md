@@ -22,7 +22,9 @@ no server to deploy, only static files.
 3. **Variables.** Pick from a catalog grouped by topic (population and housing, household segments, employment,
    education, equity), or build your own from any ACS or Decennial table. The builder reads a table's dimensions from
    its labels, so you can combine, keep, split by breakpoints or regroup lines by dragging them between columns.
-   Chosen variables are flagged when the year's release publishes them only by tract or county, or not at all.
+   A variable can have a version for each source and span of years (the 2010 census, the 2020 census, ACS for every
+   release or for some releases), all writing the same columns; each run reads the one for its year. Chosen
+   variables are flagged when the year's release publishes them only by tract or county, or has no version for it.
 4. **Review.** A choropleth of every column, a sortable zone table, a SQL console on the results, control totals
    against the source, and checks that the parts add up.
 5. **Export.** GeoPackage, Shapefile, GeoParquet, FlatGeobuf, GeoJSON, KML, or a table only (CSV or Excel), in the
