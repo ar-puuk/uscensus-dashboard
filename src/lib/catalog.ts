@@ -21,21 +21,34 @@ export const CATALOG: VariableDef[] = [
     id: 'pop', label: 'Total population', group: 'Population & housing', dataset: 'dec', table: 'P1', weight: 'population',
     columns: [col('TOTPOP', 'Total population', t('P1_001N'))],
     byCensus: sf1('P1', col('TOTPOP', 'Total population', t('P001001'))),
+    acsYears: { table: 'B01003', weight: 'population', columns: [col('TOTPOP', 'Total population', t('B01003_001E'))] },
   },
   {
     id: 'gq', label: 'Group quarters and household population', group: 'Population & housing', dataset: 'dec', table: 'P18', weight: 'population',
     columns: [col('GQPOP', 'Group quarters population', t('P18_001N')), col('HHPOP', 'Household population', t('P1_001N', '-P18_001N'))],
     byCensus: sf1('P42', col('GQPOP', 'Group quarters population', t('P042001')), col('HHPOP', 'Household population', t('P001001', '-P042001'))),
+    // ACS has no group-quarters table by block group: total population less the population in occupied units.
+    // Group-quarters population is split by the census's group-quarters population, so it stays where the facilities are.
+    acsYears: {
+      table: 'B25008',
+      weight: 'population',
+      columns: [
+        { ...col('GQPOP', 'Group quarters population', t('B01003_001E', '-B25008_001E')), weight: 'gq' },
+        col('HHPOP', 'Household population', t('B25008_001E')),
+      ],
+    },
   },
   {
     id: 'hh', label: 'Households', group: 'Population & housing', dataset: 'dec', table: 'H9', weight: 'households',
     columns: [col('HH', 'Households', t('H9_001N'))],
     byCensus: sf1('H13', col('HH', 'Households', t('H013001'))),
+    acsYears: { table: 'B25003', weight: 'households', columns: [col('HH', 'Households', t('B25003_001E'))] },
   },
   {
     id: 'du', label: 'Dwelling units', group: 'Population & housing', dataset: 'dec', table: 'H1', weight: 'housing',
     columns: [col('DU', 'Housing units', t('H1_001N'))],
     byCensus: sf1('H1', col('DU', 'Housing units', t('H001001'))),
+    acsYears: { table: 'B25001', weight: 'housing', columns: [col('DU', 'Housing units', t('B25001_001E'))] },
   },
   // Household segments
   {
@@ -53,6 +66,17 @@ export const CATALOG: VariableDef[] = [
       col('HH_3', '3-person households', t('H013004')),
       col('HH_4', '4-or-more-person households', t('H013005', 'H013006', 'H013007', 'H013008')),
     ),
+    // Tenure by household size: owner lines 3–9, renter lines 11–17.
+    acsYears: {
+      table: 'B25009',
+      weight: 'households',
+      columns: [
+        col('HH_1', '1-person households', t('B25009_003E', 'B25009_011E')),
+        col('HH_2', '2-person households', t('B25009_004E', 'B25009_012E')),
+        col('HH_3', '3-person households', t('B25009_005E', 'B25009_013E')),
+        col('HH_4', '4-or-more-person households', t(...range('B25009', 6, 9, 'E'), ...range('B25009', 14, 17, 'E'))),
+      ],
+    },
   },
   {
     id: 'inc', complete: true, label: 'Households by income', group: 'Household segments', dataset: 'acs5', table: 'B19001', weight: 'households',

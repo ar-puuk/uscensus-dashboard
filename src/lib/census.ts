@@ -72,6 +72,9 @@ export function lineVar(dataset: 'acs5' | 'dec', census: number, table: string, 
 /** Households (occupied housing units) per block, used as the households weight. */
 export const householdsVar = (census: number) => lineVar('dec', census, census >= 2020 ? 'H9' : 'H13', 1)
 
+/** Group-quarters population per block, used as the group-quarters weight. */
+export const groupQuartersVar = (census: number) => (census >= 2020 ? 'P18_001N' : 'P042001')
+
 /** True for a variable code that is a table line (an estimate or count), not an annotation or a margin. */
 export const isLine = (name: string) => /_\d{3}[EN]$/.test(name) || /^[A-Z]+\d{3}[A-Z]{0,2}\d{3}$/.test(name)
 

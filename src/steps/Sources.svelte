@@ -71,7 +71,7 @@
         rows: [
           { name: 'NCES CCD', geo: 'public school', avail: NCES_YEARS.filter((x) => x <= last + 1), used: schoolYearFor(y), id: 'nces-public' },
           { name: 'NCES PSS', geo: 'private school', avail: [2016, 2018, 2020, 2022, 2024], used: pointLayerYear('private', y), id: 'nces-private' },
-          { name: 'IPEDS', geo: 'campus', avail: range(2021, last + 1), used: pointLayerYear('college', y), id: 'nces-college' },
+          { name: 'IPEDS', geo: 'campus', avail: range(2016, last + 1), used: pointLayerYear('college', y), id: 'nces-college' },
         ],
       },
       {
@@ -103,7 +103,7 @@
 
   // What a run will request, for the counties the zones cover.
   const nCounties = $derived(app.geo?.counties.length ?? 0)
-  const chosen = $derived(app.chosen)
+  const chosen = $derived(app.effective)
   const acsDefs = $derived(chosen.filter((d) => d.dataset === 'acs5'))
   const decDefs = $derived(chosen.filter((d) => d.dataset === 'dec'))
   const pepOn = $derived(app.options.pep && !!app.pepYear)

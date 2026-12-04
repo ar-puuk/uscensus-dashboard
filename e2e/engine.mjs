@@ -71,7 +71,7 @@ check(!a.cols.includes('POP_RACE_SH'), 'no share column for the total itself')
 check(a.cols.includes('EJ_DEMOGIDX') && a.sums['max_EJ_DEMOGIDX'] <= 1, 'derived demographic index in [0, 1]')
 check(a.cols.includes('UNEMP_RT'), 'unemployment rate derived')
 check(!a.cols.some((c) => c.startsWith('__total')), 'hidden totals dropped')
-check(a.res.vintages.pep?.includes('2024'), `PEP vintage recorded (${a.res.vintages.pep})`)
+check(!a.res.vintages.pep && a.res.columns.find((c) => c.name === 'TOTPOP')?.dataset === 'acs5', '2024 population comes from ACS 2024, so nothing is scaled')
 const pop = a.res.columns.find((c) => c.name === 'TOTPOP')
 check(pop && Math.abs(pop.zones / pop.region - geo.g.blocksInZones / geo.g.blocks) < 0.2, 'TOTPOP control total plausible')
 check(a.res.points.length === 3 && a.res.points.every((p) => p.n > 0), `NCES layers: ${a.res.points.map((p) => `${p.layer} ${p.n}`).join(', ')}`)
@@ -80,9 +80,14 @@ check(minorityShare, 'share column placed after its count')
 const incQa = a.res.columns.find((c) => c.name === 'INC_14999')
 check(incQa && incQa.zones <= incQa.region + 1e-6, 'ACS zones ≤ region')
 
-// PEP scaling: TOTPOP with PEP is 1.1 × without.
-const a0 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop'])
-check(Math.abs(a.sums.TOTPOP / a0.sums.TOTPOP - 1.1) < 1e-6, `PEP factor applied (${(a.sums.TOTPOP / a0.sums.TOTPOP).toFixed(4)})`)
+// PEP scaling still applies to census counts used for another year (keyless TIGERweb counts, 2020 → 2024: 1.1).
+const a1 = await page.evaluate(async (key) => {
+  const defs = window.__catalog.KEYLESS
+  const go = (pep) => window.__pipeline.run({ defs, year: 2024, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options: { allocation: 'block', moe: false, integerize: false, pep, census: 'last' } }, () => {})
+    .then(async () => (await window.__db.query('SELECT sum(TOTPOP)::DOUBLE AS p FROM result'))[0].p)
+  return { on: await go(true), off: await go(false) }
+}, FAKE_KEY)
+check(Math.abs(a1.on / a1.off - 1.1) < 1e-6, `PEP factor applied to block counts (${(a1.on / a1.off).toFixed(4)})`)
 
 // 3. Area-weighted.
 const b = await runWith({ allocation: 'area', moe: true, integerize: false, pep: false }, ['inc', 'veh', 'pop'])
@@ -104,7 +109,9 @@ for (const n of ['INC_14999', 'INC_49999', 'INC_50000']) {
 
 const pvA = await previewMatches('block', 'inc')
 check(pvA.n === 3 && pvA.maxDiff < 1e-6, `block preview equals the run for ${pvA.n} zones (max diff ${pvA.maxDiff}; ${pvA.source})`)
-const pvH = await previewMatches('block', 'hh')
+const h20 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop', 'hh'], 2020)
+check(h20.res.columns.every((c) => c.dataset === 'dec') && h20.res.vintages.dec === 2020, 'a census year (2020) uses exact 2020 DHC block counts')
+const pvH = await previewMatches('block', 'hh', 2020)
 check(pvH.n === 3 && pvH.maxDiff < 1e-6, `Decennial preview equals the run (max diff ${pvH.maxDiff})`)
 
 // 5. A 2017 target: ACS 2013–2017 is on 2010 block groups. By default the 2010 census's blocks and SF1 counts are used;
@@ -119,14 +126,23 @@ check(g10.g.census === 2010 && g10.blocks.every((b) => b.length === 15), '2010 b
 census.setBlocks(g10.blocks)
 const d = await runWith({ allocation: 'block', moe: false, integerize: false, pep: true }, ['pop', 'gq', 'hh', 'du', 'hhsize', 'inc', 'veh'], 2017)
 console.log('2017 run', d.res.ms, 'ms; vintages', JSON.stringify(d.res.vintages), 'notes', d.res.notes)
-check(d.res.census === 2010 && d.res.vintages.acs === 2017 && d.res.vintages.dec === 2010, `2017 uses the 2010 census and ACS 2017 (${d.res.census}, ${d.res.vintages.acs})`)
-check(d.res.parts.every((p) => p.zonesOk === p.zones), `2010 SF1 parts add up: ${d.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
-check(d.res.columns.filter((c) => c.dataset === 'acs5').every((c) => c.unallocated / c.region < 0.01), 'ACS 2017 block groups found among the 2010 blocks')
-check(d.res.vintages.pep?.includes('2017'), `2010s Population Estimates used (${d.res.vintages.pep})`)
+check(d.res.census === 2010 && d.res.vintages.acs === 2017, `2017 uses the 2010 census and ACS 2017 (${d.res.census}, ${d.res.vintages.acs})`)
+check(['TOTPOP', 'GQPOP', 'HHPOP', 'HH', 'DU', 'HH_1'].every((n) => d.res.columns.find((c) => c.name === n)?.dataset === 'acs5'), '2017 population and housing come from ACS 2017 block groups')
+check(d.res.parts.every((p) => p.zonesOk === p.zones), `parts add up: ${d.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
+check(d.res.columns.filter((c) => c.dataset === 'acs5' && c.name !== 'GQPOP').every((c) => c.unallocated / c.region < 0.01), 'ACS 2017 block groups found among the 2010 blocks')
+check(!d.res.vintages.pep, 'no Population Estimates scaling when ACS gives the year')
+const gqStray = await page.evaluate(async () => (await window.__db.query(`SELECT count(*) AS n FROM result WHERE GQPOP > 1e-9 AND _zid NOT IN (SELECT b._zid FROM blocks_2010 b JOIN dec_wide d USING (geoid) WHERE d.P042001 > 0 AND b._zid IS NOT NULL)`))[0].n)
+check(Number(gqStray) === 0, `group-quarters population lands only in zones with 2010 group quarters (${gqStray} stray zones)`)
 const pv10 = await previewMatches('block', 'inc', 2017)
 check(pv10.n === 3 && pv10.maxDiff < 1e-6, `2017 preview equals the run (max diff ${pv10.maxDiff}; ${pv10.source})`)
-const d0 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop'], 2017)
-check(Math.abs(d.sums.TOTPOP / d0.sums.TOTPOP - 1.08) < 1e-6, `2010 → 2017 factor applied (${(d.sums.TOTPOP / d0.sums.TOTPOP).toFixed(4)})`)
+
+// A year with no ACS block groups (2011): exact 2010 SF1 counts, scaled forward by the 2010s Population Estimates.
+const f = await runWith({ allocation: 'block', moe: false, integerize: false, pep: true }, ['pop', 'gq', 'hh', 'du', 'hhsize'], 2011)
+console.log('2011 run', f.res.ms, 'ms; vintages', JSON.stringify(f.res.vintages), 'notes', f.res.notes)
+check(f.res.vintages.dec === 2010 && f.res.columns.every((c) => c.dataset === 'dec'), '2011 reads 2010 SF1 block counts')
+check(f.res.parts.every((p) => p.zonesOk === p.zones), `2010 SF1 parts add up: ${f.res.parts.map((p) => `${p.def} ${p.zonesOk}/${p.zones}`).join(', ')}`)
+const f0 = await runWith({ allocation: 'block', moe: false, integerize: false, pep: false }, ['pop'], 2011)
+check(Math.abs(f.sums.TOTPOP / f0.sums.TOTPOP - 1.02) < 1e-6, `2010 → 2011 factor applied (${(f.sums.TOTPOP / f0.sums.TOTPOP).toFixed(4)})`)
 
 census.setBlocks(geo.blocks)
 census.setBgs([...new Set(g10.blocks.map((b) => b.slice(0, 12)))])

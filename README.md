@@ -67,6 +67,8 @@ Unit tests cover the variable builder and the file writers. The scripts in `e2e/
 - `builder.mjs` covers the custom-variable builder, including drag and drop.
 - `export.mjs` writes every format and reads it back.
 - `basemap.mjs` checks that switching basemap or theme never drops the zones from the map.
+- `real-census.mjs` runs every census-year path against the real Census API. It needs a key in `CENSUS_API_KEY`, for
+  example in a `.env` file (git ignores it): `node --env-file=.env e2e/real-census.mjs`.
 
 ## How it is built
 

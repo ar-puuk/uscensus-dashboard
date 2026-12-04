@@ -6,7 +6,7 @@
 
   let q = $state('')
   const DATASET: Record<VariableDef['dataset'], string> = { acs5: 'ACS', dec: 'DEC', tiger: 'TIGER', nces: 'NCES' }
-  const WEIGHT_TEXT: Record<Weight, string> = { households: 'households', population: 'population', housing: 'housing units', area: 'land area' }
+  const WEIGHT_TEXT: Record<Weight, string> = { households: 'households', population: 'population', housing: 'housing units', area: 'land area', gq: 'group quarters' }
   /** Group colours, as on the design board. */
   const GROUP_COLOR: Record<string, string> = {
     'My variables': '#FFB37A',
@@ -63,8 +63,9 @@
       .replace(/ to /g, '–')
       .replace(/ or more$/i, ' +')
   const presetActive = (ids: string[]) => ids.length === app.selected.filter((s) => !app.mine.some((m) => m.id === s)).length && ids.every((i) => app.selected.includes(i))
+  const shown = (d: VariableDef) => (app.hasKey ? app.forYear(d) : d)
   const weightOf = (d: VariableDef) => app.weights[d.id] ?? d.weight
-  const weightText = (d: VariableDef) => (d.dataset === 'acs5' ? WEIGHT_TEXT[weightOf(d)] : d.dataset === 'nces' ? 'school point' : 'block exact')
+  const weightText = (d: VariableDef) => (d.dataset === 'acs5' ? `${WEIGHT_TEXT[weightOf(d)]} ${app.census}` : d.dataset === 'nces' ? 'school point' : `${app.census} block exact`)
   const hasProblems = $derived(app.duplicateColumns.length > 0 || (longNames.length > 0 && !app.naming.shpSafe) || app.blocked.length > 0)
   const canEdit = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec'
 </script>
@@ -122,8 +123,8 @@
                 </span>
                 <span class="mono cols">{d.columns.map((c) => c.name).join(', ')}{#if extra.length}<span class="ex">&nbsp;+ {extra.join(' · ')}</span>{/if}</span>
               </span>
-              <span class="src mono" title="{DATASET[d.dataset]} {d.table}">{DATASET[d.dataset]} {d.table}</span>
-              <span class="wt">{weightText(d)}</span>
+              <span class="src mono" title="{DATASET[shown(d).dataset]} {shown(d).table}{shown(d) !== d ? ` in ${app.year}: ACS block groups split by ${app.census} counts` : ''}">{DATASET[shown(d).dataset]} {shown(d).table}</span>
+              <span class="wt">{weightText(shown(d))}</span>
               <span class="r mono">{d.columns.length + extra.length}</span>
               <span class="act">
                 {#if canEdit(d)}<button class="mini" type="button" title="Edit in the builder: lines, grouping, weight" aria-label="Edit {d.label}" onclick={() => app.openBuilder(d)}><Icon name="sliders" size={14} /></button>

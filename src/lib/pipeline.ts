@@ -1,4 +1,4 @@
-import { acsPath, decPath, fetchSmallArea, householdsVar, lineVar, pepFactors } from './census'
+import { acsPath, decPath, fetchSmallArea, groupQuartersVar, householdsVar, lineVar, pepFactors } from './census'
 import { exec, ident, query, tableFromJson, type Row } from './db'
 import { KeyError, pool } from './fetcher'
 import { layerPoints, pointLayerName, pointLayerYear, publicSchools, schoolYearFor, schoolYearLabel, type PointLayer, type School } from './nces'
@@ -92,7 +92,22 @@ async function tableFromRecords(table: string, idCol: string, recs: Map<string, 
 }
 
 const TIGER_FIELD: Record<string, string> = { POP100: 'pop', HU100: 'hu' }
-const WEIGHTS: Weight[] = ['households', 'population', 'housing', 'area']
+const WEIGHTS: Weight[] = ['households', 'population', 'housing', 'area', 'gq']
+/**
+ * Weights tried in turn when a block group has none of a weight in the census (an ACS estimate of group quarters or
+ * households where the census counted none): the block group is then split by the next weight it has.
+ */
+const FALLBACK: Record<Weight, Weight[]> = {
+  households: ['households', 'housing', 'population'],
+  gq: ['gq', 'population', 'housing'],
+  housing: ['housing', 'population'],
+  population: ['population', 'housing'],
+  area: ['area'],
+}
+/** The weight an ACS column is split by. */
+const wOf = (c: OutColumn, d: VariableDef): Weight => c.weight ?? d.weight
+/** Weights that need a Decennial count per block (the others come with the TIGERweb blocks). */
+const decWeights = (defs: VariableDef[]) => new Set(defs.flatMap((d) => d.columns.map((c) => wOf(c, d))).filter((w) => w === 'households' || w === 'gq'))
 
 // ---------------------------------------------------------------- Geography (read once per upload and census)
 
@@ -212,6 +227,10 @@ async function readBlocks(key: string, bbox: RunInput['bbox'], census: number, p
 
 /** Point the `blocks` and `zone_stats` views (SQL console, tests) at one census's tables. */
 async function showBlocks(census: number) {
+  // A table of the same name can be left in the database by an earlier version of the app (the engine outlives a
+  // hot reload), and CREATE OR REPLACE VIEW cannot replace a table.
+  for (const r of await query(`SELECT table_name AS n FROM duckdb_tables() WHERE table_name IN ('blocks', 'zone_stats') AND schema_name = 'main'`))
+    await exec(`DROP TABLE ${q(String(r.n))}`)
   await exec(`CREATE OR REPLACE VIEW blocks AS SELECT * FROM ${blocksTable(census)}`)
   await exec(`CREATE OR REPLACE VIEW zone_stats AS SELECT * FROM ${zoneStatsTable(census)}`)
 }
@@ -307,15 +326,17 @@ export async function findOverlaps(): Promise<Overlap[]> {
 
 /**
  * How each block group's estimates are shared among zones: table `<p>zb (_zid, bg, s_<weight>)`, plus the block and
- * block-group weights it came from. Block-weighted uses the census blocks in `blockTbl` (households from `decTable`
- * when `hhVar` is given, else housing units); area-weighted intersects zones with the block-group outlines in `poly`.
+ * block-group weights it came from. Block-weighted uses the census blocks in `blockTbl`, with households and
+ * group-quarters population from `decTable` when their columns are given (else housing units and population);
+ * area-weighted intersects zones with the block-group outlines in `poly`.
  */
-async function buildShares(p: string, blockTbl: string, decTable: string, hhVar: string | null, area: boolean, poly: string, zids?: number[]) {
+async function buildShares(p: string, blockTbl: string, decTable: string, cols: { households?: string; gq?: string }, area: boolean, poly: string, zids?: number[]) {
   const weightExpr: Record<Weight, string> = {
-    households: hhVar ? `coalesce(d.${q(hhVar)}, 0)` : 'b.hu',
+    households: cols.households ? `coalesce(d.${q(cols.households)}, 0)` : 'b.hu',
     population: 'b.pop',
     housing: 'b.hu',
     area: 'b.aland',
+    gq: cols.gq ? `coalesce(d.${q(cols.gq)}, 0)` : 'b.pop',
   }
   const only = zids?.length ? `IN (${zids.join(',')})` : ''
   if (area) {
@@ -332,7 +353,7 @@ async function buildShares(p: string, blockTbl: string, decTable: string, hhVar:
     FROM ${blockTbl} b LEFT JOIN ${decTable} d ON d.geoid = b.geoid`)
   await exec(`CREATE OR REPLACE TABLE ${p}bg_w AS SELECT bg, ${WEIGHTS.map((w) => `sum(w_${w}) AS w_${w}`).join(', ')} FROM ${p}block_w GROUP BY bg`)
   await exec(`CREATE OR REPLACE TABLE ${p}zb AS
-    SELECT bw._zid, bw.bg, ${WEIGHTS.map((w) => `coalesce(sum(bw.w_${w}) / nullif(any_value(gw.w_${w}), 0), 0) AS s_${w}`).join(', ')}
+    SELECT bw._zid, bw.bg, ${WEIGHTS.map((w) => `coalesce(${FALLBACK[w].map((f) => `sum(bw.w_${f}) / nullif(any_value(gw.w_${f}), 0)`).join(', ')}, 0) AS s_${w}`).join(', ')}
     FROM ${p}block_w bw JOIN ${p}bg_w gw ON gw.bg = bw.bg WHERE bw._zid ${only || 'IS NOT NULL'} GROUP BY bw._zid, bw.bg`)
 }
 
@@ -345,6 +366,20 @@ export function decInCensus(d: VariableDef, census: number): VariableDef | null 
   if ((d.census ?? 2020) === census) return d
   const alt = d.byCensus?.[census]
   return alt ? { ...d, table: alt.table, columns: alt.columns.map((c, i) => ({ ...c, name: d.columns[i]?.name ?? c.name })), census } : null
+}
+
+/**
+ * A definition as a run for this year uses it. A Decennial variable with an ACS version reads the target year's ACS
+ * block groups (split to blocks by the census's counts) in every year but the census year itself; otherwise it is the
+ * census's block count, in that census's codes.
+ */
+export function defForYear(d: VariableDef, census: number, year: number, acs: number | null): VariableDef | null {
+  if (d.dataset === 'dec' && d.acsYears && year !== census && acs) {
+    const a = d.acsYears
+    const { byCensus: _b, acsYears: _a, census: _c, ...rest } = d
+    return { ...rest, dataset: 'acs5', table: a.table, weight: a.weight, columns: a.columns.map((c, i) => ({ ...c, name: d.columns[i]?.name ?? c.name })) }
+  }
+  return decInCensus(d, census)
 }
 
 /** The census, ACS release and Population Estimates year a run uses for a target year. */
@@ -393,7 +428,7 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
   const { key } = input
   const plan = runPlan(await loadReleases(), input.year, { census: input.census ?? 'last', pep: false })
   const census = plan.census
-  const def = decInCensus(input.def, census)
+  const def = defForYear(input.def, census, input.year, plan.acs)
   if (!def) throw new Error(`This table is from the ${input.def.census ?? 2020} census; the run uses ${census} blocks.`)
   const g = await prepareGeography(input.geoKey, input.bbox, { census })
   const bt = blocksTable(census)
@@ -421,27 +456,30 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
   if (acs) {
     const area = input.allocation === 'area'
     const acsGeo = plan.acsGeo!
-    let hh: string | null = null
+    const cols: { households?: string; gq?: string } = {}
     let poly = ''
     let blk = bt
     if (area) poly = await prepareBlockGroups(input.geoKey, g.counties, acsGeo)
     else {
       blk = await blocksForAcs(input.geoKey, g.counties, census, acsGeo, () => {})
-      if (def.weight === 'households') {
-        hh = householdsVar(census)
-        const hhKey = `${input.geoKey}|hh|${census}|${counties.map((c) => c.state + c.county).join(',')}`
-        let t = previewCache.get(hhKey)
+      const need = decWeights([def])
+      if (need.has('households')) cols.households = householdsVar(census)
+      if (need.has('gq')) cols.gq = groupQuartersVar(census)
+      const vars = Object.values(cols)
+      if (vars.length) {
+        const wKey = `${input.geoKey}|w|${census}|${vars.join(',')}|${counties.map((c) => c.state + c.county).join(',')}`
+        let t = previewCache.get(wKey)
         if (!t) {
-          t = `pv_hh_${++previewSeq}`
-          await tableFromRecords(t, 'geoid', await fetchSmallArea(decPath(census), 'block', [hh], counties, key), [hh])
-          previewCache.set(hhKey, t)
+          t = `pv_w_${++previewSeq}`
+          await tableFromRecords(t, 'geoid', await fetchSmallArea(decPath(census), 'block', vars, counties, key), vars)
+          previewCache.set(wKey, t)
         }
         await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT * FROM ${t}`)
       }
     }
-    if (!hh) await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT ''::VARCHAR AS geoid WHERE false`)
-    await buildShares('pv_', blk, 'pv_dec', hh, area, poly, zids)
-    rows = await query(`SELECT zb._zid${def.columns.map((c, i) => `, sum(zb.s_${def.weight} * ${termSql('a', c)})::DOUBLE AS c${i}`).join('')}
+    if (!Object.keys(cols).length) await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT ''::VARCHAR AS geoid WHERE false`)
+    await buildShares('pv_', blk, 'pv_dec', cols, area, poly, zids)
+    rows = await query(`SELECT zb._zid${def.columns.map((c, i) => `, sum(zb.s_${wOf(c, def)} * ${termSql('a', c)})::DOUBLE AS c${i}`).join('')}
       FROM pv_zb zb JOIN ${table} a ON a.bg = zb.bg GROUP BY zb._zid`)
   } else {
     rows = await query(`SELECT b._zid${def.columns.map((c, i) => `, sum(${termSql('d', c)})::DOUBLE AS c${i}`).join('')}
@@ -451,7 +489,7 @@ export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
   return {
     zones: zids.map((z) => ({ zid: z, id: idOf.get(z) ?? String(z), values: def.columns.map((_, i) => num(byZ.get(z)?.[`c${i}`])) })),
     source: acs
-      ? `ACS ${vintage - 4}–${vintage}, ${input.allocation === 'area' ? 'area-weighted' : `split by ${census} ${def.weight}`}`
+      ? `ACS ${vintage - 4}–${vintage}, ${input.allocation === 'area' ? 'area-weighted' : `split by ${census} ${def.weight}`}${def !== input.def && input.def.dataset === 'dec' ? ` (${input.year} is not a census year)` : ''}`
       : `${census} Census blocks`,
   }
 }
@@ -462,7 +500,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const t0 = performance.now()
   const notes: string[] = []
   const { key } = input
-  const options: RunOptions = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...input.options }
+  const options: RunOptions = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...(input.options as Partial<RunOptions> | undefined) }
   const rel = await loadReleases()
   const plan = runPlan(rel, input.year, options)
   const census = plan.census
@@ -477,7 +515,7 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
       notes.push(`${d.label}: skipped; no ACS 5-year release with block groups covers ${input.year} (the first is ${acsBgYears(rel)[0]}).`)
       continue
     }
-    const r = decInCensus(d, census)
+    const r = defForYear(d, census, input.year, plan.acs)
     if (!r) {
       notes.push(`${d.label}: skipped; it was built from the ${d.census ?? 2020} census and this run uses ${census} blocks. Rebuild it for ${census}.`)
       continue
@@ -507,9 +545,11 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   // 3. Census API data.
   const vintages: RunResult['vintages'] = { census }
   const decVars = new Set(decDefs.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v))))
-  const needHh = !area && acsDefs.some((d) => d.weight === 'households')
+  const needW = area ? new Set<Weight>() : decWeights(acsDefs)
   const hhVar = householdsVar(census)
-  if (needHh && key) decVars.add(hhVar)
+  const gqVar = groupQuartersVar(census)
+  if (needW.has('households') && key) decVars.add(hhVar)
+  if (needW.has('gq') && key) decVars.add(gqVar)
   const acsVars = new Set(acsDefs.flatMap((d) => d.columns.flatMap((c) => c.terms.map((t) => t.v))))
   const moeDefs = acsDefs.filter((d) => options.moe || d.moe)
   for (const d of moeDefs) for (const c of d.columns) for (const t of c.terms) acsVars.add(moeVar(t.v))
@@ -582,10 +622,11 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const pepMul = didScale ? ' * coalesce(pf.f, 1)' : ''
 
   // 4. How each block group's estimates are shared among zones: s_<weight> per (zone, block group).
-  const hasDecHh = (await query(`DESCRIBE dec_wide`)).some((r) => r.column_name === hhVar)
-  if (needHh && !hasDecHh) notes.push(`Households weights fell back to ${census} housing units.`)
+  const decCols = new Set((await query(`DESCRIBE dec_wide`)).map((r) => String(r.column_name)))
+  if (needW.has('households') && !decCols.has(hhVar)) notes.push(`Households weights fell back to ${census} housing units.`)
+  if (needW.has('gq') && !decCols.has(gqVar)) notes.push(`Group-quarters weights fell back to ${census} population.`)
   if (area) progress('Overlaying zones on block groups')
-  await buildShares('', acsBlocks, 'dec_wide', hasDecHh ? hhVar : null, area, poly)
+  await buildShares('', acsBlocks, 'dec_wide', { households: decCols.has(hhVar) ? hhVar : undefined, gq: decCols.has(gqVar) ? gqVar : undefined }, area, poly)
 
   // 5. Block-level sources (Decennial, TIGERweb): one value per block, summed by internal point.
   const blockCols: { c: OutColumn; d: VariableDef; sql: string }[] = []
@@ -610,10 +651,10 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   const extras: ExtraColumn[] = []
   const acsSel: string[] = []
   for (const { c, d } of acsCols) {
-    acsSel.push(`sum(zb.s_${d.weight} * ${termSql('a', c)}) AS ${q(c.name)}`)
+    acsSel.push(`sum(zb.s_${wOf(c, d)} * ${termSql('a', c)}) AS ${q(c.name)}`)
     if (moeDefs.includes(d)) {
       const m = `${c.name}_M`
-      acsSel.push(`sqrt(sum(pow(zb.s_${d.weight} * ${moeSql('a', c)}, 2))) AS ${q(m)}`)
+      acsSel.push(`sqrt(sum(pow(zb.s_${wOf(c, d)} * ${moeSql('a', c)}, 2))) AS ${q(m)}`)
       extras.push({ name: m, of: c.name, kind: 'moe', label: `Margin of error (90%): ${c.label}`, def: d.id })
     }
   }
@@ -705,8 +746,23 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
     const [zs] = await query(`SELECT ${acsCols.map(({ c }) => `sum(${q(c.name)})::DOUBLE AS ${q('z_' + c.name)}`).join(', ')} FROM result`)
     const unalloc: Row = area
       ? {}
-      : (await query(`SELECT ${acsCols.map(({ c, d }) => `sum(CASE WHEN coalesce(gw.w_${d.weight}, 0) = 0 THEN ${termSql('a', c)} ELSE 0 END)::DOUBLE AS ${q('u_' + c.name)}`).join(', ')}
+      : (await query(`SELECT ${acsCols
+          .map(({ c, d }) => {
+            const w = wOf(c, d)
+            const none = FALLBACK[w].map((f) => `coalesce(gw.w_${f}, 0) = 0`).join(' AND ')
+            return `sum(CASE WHEN ${none} THEN ${termSql('a', c)} ELSE 0 END)::DOUBLE AS ${q('u_' + c.name)},
+              sum(CASE WHEN coalesce(gw.w_${w}, 0) = 0 AND NOT (${none}) THEN ${termSql('a', c)} ELSE 0 END)::DOUBLE AS ${q('f_' + c.name)}`
+          })
+          .join(', ')}
           FROM acs_wide a LEFT JOIN bg_w gw ON gw.bg = a.bg`))[0]
+    if (!area)
+      for (const { c, d } of acsCols) {
+        const f = num(unalloc['f_' + c.name])
+        const r = num(rs['r_' + c.name])
+        const w = wOf(c, d)
+        if (r > 0 && f / r > 0.005)
+          notes.push(`${c.name}: ${Math.round(f).toLocaleString()} (${((100 * f) / r).toFixed(1)}%) sits in block groups with no ${census} ${w === 'gq' ? 'group quarters' : w === 'households' ? 'households' : w}, so it was split by ${FALLBACK[w].slice(1).join(' or ')} there.`)
+      }
     for (const { c, d } of acsCols) columns.push({ name: c.name, label: c.label, dataset: d.dataset, zones: num(zs['z_' + c.name]), region: num(rs['r_' + c.name]), unallocated: num(unalloc['u_' + c.name]) })
   }
   for (const { table, defs: ds } of ptTables) {

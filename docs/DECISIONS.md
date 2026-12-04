@@ -51,11 +51,27 @@ defaults cover the time before the catalog answers.
   block's internal point is placed in the ACS geography's block-group outline (`blocks_<census>_in_<decade>`), and the
   block-group estimate is split over the blocks found inside it. Block groups with no block point inside are reported
   as unallocated.
+- **Census counts are exact only in the census year.** In any other year, population, group quarters, households,
+  housing units and households by size come from that year's ACS block groups (B01003, B25008, B25003, B25001, B25009),
+  split to blocks by the census's population, group-quarters population, households or housing units, and summed to
+  zones. Group-quarters population is total population less the population in occupied units (B26001 is not
+  published by block group). Census counts are used as they are only when no ACS release covers the year (2010–2012).
+- **Weights fall back** where a block group has none of a weight in the census (ACS group quarters where the census
+  counted none, households in a block group that was empty): group quarters → population → housing units,
+  households → housing units → population. The amount split that way is reported in the run notes.
 - **Decennial variables are written in 2020 DHC codes**, with a `byCensus[2010]` copy in SF1 codes for the curated ones.
   A builder variable keeps the census it was read from; a run on the other census skips it with a note.
-- **Population Estimates only scale forward**, within the census's own series: vintage 2019 `pep/population` for 2010
+- **Population Estimates** now matter only for census counts used in another year (keyless TIGERweb counts, tables
+  built from the census, 2011–2012). They **only scale forward**, within the census's own series: vintage 2019 `pep/population` for 2010
   (DATE_CODE 1 = census, 3 + k = July 2010 + k), `pep/charv` vintages for 2020. A 2020 census used for a 2017 target is
   not scaled back.
+
+## Schools come from NCES's own map server
+
+`nces.ed.gov/opengis` has enrollment and teachers (EDGE_ADMINDATA_PUBLICSCH) from 2017–18, public school and college
+locations from 2015–16, and private schools every other year from 2015–16. Older CCD years exist only as files or
+third-party APIs (Urban Institute, IPUMS/NHGIS), which the app does not depend on. For earlier targets the first
+available year is used and the run says so.
 
 ## Counties are chosen by overlap
 

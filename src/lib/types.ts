@@ -5,8 +5,11 @@ export type Dataset =
   | 'tiger' // TIGERweb block attributes of the census used (POP100, HU100), no key
   | 'nces' // NCES school and college points, no key
 
-/** How block-group numbers are split to blocks. Block-level and point data are never split. */
-export type Weight = 'households' | 'population' | 'housing' | 'area'
+/**
+ * How block-group numbers are split to blocks, by each block's share of the census count. 'gq' (group quarters
+ * population) is used internally for the group-quarters column. Block-level and point data are never split.
+ */
+export type Weight = 'households' | 'population' | 'housing' | 'area' | 'gq'
 
 /** One source line in an output column: a Census variable (e.g. "B19001_002E") or a source field. */
 export interface Term {
@@ -18,6 +21,8 @@ export interface OutColumn {
   name: string
   label: string
   terms: Term[]
+  /** ACS: weight for this column when it differs from the definition's. */
+  weight?: Weight
 }
 
 /**
@@ -47,6 +52,11 @@ export interface VariableDef {
   census?: number
   /** Decennial only: the same variable in another census's codes, e.g. { 2010: { table: 'H13', columns: [...] } }. */
   byCensus?: Record<number, { table: string; columns: OutColumn[] }>
+  /**
+   * Decennial only: the same columns from the target year's ACS 5-year block groups, split to blocks by the census's
+   * counts. Used in every year that is not the census year itself, when an ACS release with block groups covers it.
+   */
+  acsYears?: { table: string; weight: Weight; columns: OutColumn[] }
   custom?: boolean
   note?: string
 }

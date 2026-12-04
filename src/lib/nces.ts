@@ -56,7 +56,7 @@ export async function publicSchools(spring: number, bbox: [number, number, numbe
 export type PointLayer = 'private' | 'college'
 const POINT_LAYERS: Record<PointLayer, { folder: string; prefix: string; years: number[]; name: string }> = {
   private: { folder: 'K12_School_Locations', prefix: 'EDGE_GEOCODE_PRIVATESCH_', years: [2016, 2018, 2020, 2022, 2024], name: 'NCES private schools (PSS)' },
-  college: { folder: 'Postsecondary_School_Locations', prefix: 'EDGE_GEOCODE_POSTSECONDARYSCH_', years: [2021, 2022, 2023, 2024, 2025, 2026], name: 'NCES postsecondary (IPEDS)' },
+  college: { folder: 'Postsecondary_School_Locations', prefix: 'EDGE_GEOCODE_POSTSECONDARYSCH_', years: [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026], name: 'NCES postsecondary (IPEDS)' },
 }
 
 export function pointLayerYear(kind: PointLayer, target: number): number {

@@ -36,7 +36,16 @@ export async function fakeCensus(page) {
           const est = line === 1 ? 0 : ((h + line * 13) % 40) + 1
           const tableSum = (n) => Array.from({ length: n - 1 }, (_, i) => ((h + (i + 2) * 13) % 40) + 1).reduce((a, b) => a + b, 0)
           const width = { B19001: 17, B08201: 6, B08202: 5, B03002: 21, C17002: 8, C16002: 14, B15002: 35, B23025: 7, B01001: 49 }[v.split('_')[0]] ?? 10
-          const e = line === 1 ? tableSum(width) : est
+          let e = line === 1 ? tableSum(width) : est
+          const leaf = (n) => ((h + n * 13) % 40) + 1
+          // Population in occupied units is 90% of total population (the rest is group quarters).
+          if (v.startsWith('B01003_') || v.startsWith('B25008_')) e = Math.round(tableSum(10) * (v.startsWith('B25008_') ? 0.9 : 1))
+          // Tenure by household size: 001 = owner (002) + renter (010); 002 and 010 sum their sizes.
+          if (v.startsWith('B25009_')) {
+            const own = [3, 4, 5, 6, 7, 8, 9].reduce((a, n) => a + leaf(n), 0)
+            const rent = [11, 12, 13, 14, 15, 16, 17].reduce((a, n) => a + leaf(n), 0)
+            e = line === 1 ? own + rent : line === 2 ? own : line === 10 ? rent : leaf(line)
+          }
           return String(v.endsWith('M') ? Math.round(e * 0.3) : e)
         }).concat([g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
       })]
@@ -50,6 +59,7 @@ export async function fakeCensus(page) {
           if (/^H9_00[2-8]N$/.test(v)) return String(h)
           if (v === 'P1_001N') return String(3 * h)
           if (v === 'P18_001N') return String(h % 2)
+          if (v === 'P042001') return String(h % 2)
           if (v === 'H1_001N') return String(8 * h)
           // 2010 SF1: H13 household size, P1, P42 group quarters, H1 housing units.
           if (v === 'H013001') return String(7 * h)

@@ -3,7 +3,7 @@ import { CATALOG, DEFAULT_ON, KEYLESS, PRESETS, columnCount } from './catalog'
 import { loadKey, saveKey, verifyKey } from './census'
 import { query, warmUp } from './db'
 import { loadMine, migrateDef, saveMine } from './builder'
-import { blocksTable, findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, runPlan, zoneStatsTable, type Geography, type Overlap, type RunResult } from './pipeline'
+import { blocksTable, defForYear, findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, runPlan, zoneStatsTable, type Geography, type Overlap, type RunResult } from './pipeline'
 import { acsBgYears, cachedReleases, lastCensus, loadReleases, pepYearFor, targetYears, type Releases } from './releases'
 import { shortNames } from './writers'
 import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
@@ -252,6 +252,16 @@ class AppState {
     }
     let i = 0
     return defs.map((d) => ({ ...d, columns: d.columns.map((c) => ({ ...c, name: names[i++] })) }))
+  }
+
+  /** A definition as this year's run reads it (an ACS version of a Decennial count outside census years). */
+  forYear(d: VariableDef): VariableDef {
+    return defForYear(d, this.census, this.year, this.plan.acs) ?? d
+  }
+
+  /** The chosen definitions as this year's run reads them. */
+  get effective(): VariableDef[] {
+    return this.chosen.map((d) => this.forYear(d))
   }
 
   get chosenRaw(): VariableDef[] {
