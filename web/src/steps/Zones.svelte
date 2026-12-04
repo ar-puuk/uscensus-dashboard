@@ -47,6 +47,23 @@
   const feature = $derived(hover ? app.zonesGj?.features.find((f) => Number(f.id) === hover!.id) : null)
   const idInfo = $derived(z.fields.find((f) => f.name === app.idField))
   const totalKm2 = $derived([...app.zoneArea.values()].reduce((a, b) => a + b, 0))
+  const otherFields = $derived(z.fields.filter((f) => f.name !== app.idField))
+  let pickFields = $state(false)
+
+  // Attribute preview: the ID and two more fields, for four zones; the hovered zone is kept in view and highlighted.
+  const previewCols = $derived.by(() => {
+    const isNum = (t: string) => /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/.test(t)
+    const pick = [...otherFields.filter((f) => f.name === app.parentField), ...otherFields.filter((f) => f.name !== app.parentField && !isNum(f.type)), ...otherFields.filter((f) => f.name !== app.parentField && isNum(f.type))].slice(0, 2)
+    return [{ name: app.idField, key: 'zone_id', num: false }, ...pick.map((f) => ({ name: f.name, key: f.name, num: isNum(f.type) }))]
+  })
+  const previewRows = $derived.by(() => {
+    const fs = app.zonesGj?.features ?? []
+    if (!fs.length) return []
+    const i = hover ? Math.max(0, fs.findIndex((f) => Number(f.id) === hover!.id)) : 0
+    const start = Math.max(0, Math.min(i - 1, fs.length - 4))
+    return fs.slice(start, start + 4).map((f) => ({ id: Number(f.id), p: (f.properties ?? {}) as Record<string, unknown> }))
+  })
+  const fmtCell = (v: unknown, num: boolean) => (v == null ? '–' : num && typeof v === 'number' ? fmtNum(v, Number.isInteger(v) ? 0 : 1) : String(v))
   const typeLabel = (t: string) => (/INT/.test(t) ? 'integer' : /DOUBLE|FLOAT|DECIMAL/.test(t) ? 'number' : /VARCHAR/.test(t) ? 'text' : t.toLowerCase())
 </script>
 
@@ -143,14 +160,14 @@
             <li>
               <span class="warn"><Icon name="alert" size={15} /></span>
               <span class="f">{z.repaired} invalid {z.repaired === 1 ? 'geometry' : 'geometries'} repaired<small>ST_MakeValid; check the shapes look right</small></span>
-              <button class="btn sm ghost" type="button" onclick={() => view(app.repairedIds, `${z.repaired} repaired zones`)}>View</button>
+              <button class="lnk" type="button" onclick={() => view(app.repairedIds, `${z.repaired} repaired zones`)}>View</button>
             </li>
           {/if}
           {#if app.overlaps.length}
             <li>
               <span class="warn"><Icon name="alert" size={15} /></span>
               <span class="f">{overlapIds.length} zones overlap<small>{fmtNum(overlapKm2, 3)} km² in {app.overlaps.length} {app.overlaps.length === 1 ? 'pair' : 'pairs'}; a block there counts toward one zone only</small></span>
-              <button class="btn sm ghost" type="button" onclick={() => view(overlapIds, `${overlapIds.length} overlapping zones`)}>View</button>
+              <button class="lnk" type="button" onclick={() => view(overlapIds, `${overlapIds.length} overlapping zones`)}>View</button>
             </li>
           {/if}
           {#if z.empty}
@@ -168,7 +185,7 @@
             {:else if app.geoError}
               <span class="warn"><Icon name="alert" size={15} /></span>
               <span class="f">Blocks not read yet<small>{app.geoError}</small></span>
-              <button class="btn sm ghost" type="button" onclick={() => app.readGeography()}>Retry</button>
+              <button class="lnk" type="button" onclick={() => app.readGeography()}>Retry</button>
             {:else}
               <span class="spin"></span>
               <span class="f">Reading 2020 blocks<small>{app.geoStage || 'Starting'} · runs in the background</small></span>
@@ -179,7 +196,7 @@
             <li>
               <span class="warn"><Icon name="alert" size={15} /></span>
               <span class="f">{empty.length} zones hold no block point<small>Small zones get zeros for block-based values</small></span>
-              <button class="btn sm ghost" type="button" onclick={() => view(empty, `${empty.length} zones without blocks`)}>View</button>
+              <button class="lnk" type="button" onclick={() => view(empty, `${empty.length} zones without blocks`)}>View</button>
             </li>
           {/if}
         </ul>
@@ -199,7 +216,7 @@
           <div class="alert warn"><Icon name="alert" />{idInfo.name} has repeated values. Zones with the same ID would be hard to tell apart in the output.</div>
         {/if}
         <label class="fld">
-          Parent zone (optional, for MAZ → TAZ roll-up)
+          <span>Parent zone<small class="sub">(optional, for MAZ → TAZ roll-up)</small></span>
           <select class="select mono" bind:value={app.parentField}>
             <option value="">None</option>
             {#each z.fields.filter((f) => f.name !== app.idField) as f}
@@ -208,11 +225,23 @@
           </select>
           {#if app.parentField}<small class="hint">Kept in the output, and the bundle adds a table summed by {app.parentField}.</small>{/if}
         </label>
-        {#if z.fields.length > 1}
-          <div class="fld">
-            Carry these fields into the output
+        {#if otherFields.length}
+          <div class="keeprow">
+            <label class="kall">
+              <input
+                class="check"
+                type="checkbox"
+                checked={app.keepFields.length === otherFields.length}
+                indeterminate={app.keepFields.length > 0 && app.keepFields.length < otherFields.length}
+                onchange={(e) => (app.keepFields = e.currentTarget.checked ? otherFields.map((f) => f.name) : [])}
+              />
+              Keep original attributes in the export
+            </label>
+            <button class="lnk" type="button" aria-expanded={pickFields} onclick={() => (pickFields = !pickFields)}>{pickFields ? 'Done' : 'Choose'}</button>
+          </div>
+          {#if pickFields}
             <div class="keep">
-              {#each z.fields.filter((f) => f.name !== app.idField) as f}
+              {#each otherFields as f}
                 <label class="kf">
                   <input class="check" type="checkbox" value={f.name} bind:group={app.keepFields} />
                   <span class="mono">{f.name}</span>
@@ -220,13 +249,29 @@
                 </label>
               {/each}
             </div>
-          </div>
+          {/if}
         {/if}
       </section>
+
+      {#if previewRows.length}
+        <section>
+          <h3 class="eyebrow">Attribute preview</h3>
+          <div class="attr">
+            <table>
+              <thead><tr>{#each previewCols as c}<th class:num={c.num}>{c.name}</th>{/each}</tr></thead>
+              <tbody>
+                {#each previewRows as r (r.id)}
+                  <tr class:hl={hover?.id === r.id}>{#each previewCols as c}<td class="mono" class:num={c.num}>{fmtCell(r.p[c.key], c.num)}</td>{/each}</tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {/if}
     </div>
     <div class="footer">
-      <button class="btn ghost" type="button" onclick={() => (app.step = 'start')}>Back</button>
-      <button class="btn primary" type="button" onclick={() => app.go('sources')}>Year & sources<Icon name="arrow" size={15} /></button>
+      <span class="next">Next: year & sources</span>
+      <button class="btn primary" type="button" onclick={() => app.go('sources')}>Continue<Icon name="arrow" size={15} /></button>
     </div>
   </aside>
 </div>
@@ -250,6 +295,78 @@
     min-height: 480px;
     position: relative;
     overflow: hidden;
+  }
+  .lnk {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .lnk:hover {
+    color: var(--text);
+  }
+  .fld .sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted2);
+  }
+  .keeprow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .kall {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .attr {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .attr table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .attr th,
+  .attr td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+  }
+  .attr tr:last-child td {
+    border-bottom: 0;
+  }
+  .attr th {
+    font-family: var(--mono);
+    font-weight: 500;
+    font-size: 11.5px;
+    color: var(--muted2);
+  }
+  .attr .num {
+    text-align: right;
+  }
+  .attr tr.hl td {
+    color: var(--link);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .next {
+    font-size: 13px;
+    color: var(--muted2);
   }
   .hovercard {
     position: absolute;
@@ -367,8 +484,8 @@
       transform: rotate(360deg);
     }
   }
-  .checks li .btn {
-    margin-top: -3px;
+  .checks li .lnk {
+    margin-top: 1px;
   }
   .foot {
     position: absolute;
@@ -381,8 +498,8 @@
     border-radius: 6px;
   }
   aside {
-    flex: 1 1 360px;
-    max-width: 420px;
+    flex: 1 1 396px;
+    max-width: 396px;
     display: flex;
     flex-direction: column;
     border-left: 1px solid var(--line);
@@ -530,6 +647,7 @@
   }
   .footer {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 10px;
     padding: 14px 22px;

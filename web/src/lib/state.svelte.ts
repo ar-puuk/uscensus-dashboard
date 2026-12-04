@@ -12,7 +12,7 @@ import type { RunOptions, VariableDef, Weight } from './types'
 export type Step = 'start' | 'zones' | 'sources' | 'variables' | 'builder' | 'review' | 'export'
 export const STEPS: { id: Step; title: string; sub: string }[] = [
   { id: 'zones', title: 'Zones', sub: 'Upload TAZ / MAZ layer' },
-  { id: 'sources', title: 'Year & sources', sub: 'Vintage and Census key' },
+  { id: 'sources', title: 'Year & sources', sub: 'Vintage and allocation' },
   { id: 'variables', title: 'Variables', sub: 'Pick from the catalog' },
   { id: 'review', title: 'Review', sub: 'Map, QA and control totals' },
   { id: 'export', title: 'Export', sub: 'Any GIS format' },

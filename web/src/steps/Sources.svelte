@@ -1,13 +1,12 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte'
   import { app, fmtNum, sourceOf, type SourceId } from '../lib/state.svelte'
-  import { KEY_SIGNUP } from '../lib/census'
+  import { KEY_SIGNUP, STATE_NAMES } from '../lib/census'
   import { NCES_YEARS, pointLayerYear, schoolYearFor, schoolYearLabel } from '../lib/nces'
   import type { Allocation } from '../lib/types'
 
   const years = $derived(Array.from({ length: app.latestYear - 2013 + 1 }, (_, i) => 2013 + i))
   const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
-  let showKey = $state(false)
 
   /** Selected definitions per source switch (whether or not the switch is on). */
   const selectedBySource = $derived.by(() => {
@@ -77,7 +76,6 @@
     else app.sourcesOff = [...app.sourcesOff, r.id]
   }
 
-  const keyLabel = $derived({ none: 'Not set', unverified: 'Not verified', checking: 'Checking…', ok: 'Verified', bad: 'Not accepted' }[app.keyState])
 
   const ALLOC: { id: Allocation | 'dasy'; name: string; text: string; flow: string; badge?: string; disabled?: boolean }[] = [
     { id: 'block', name: 'Block-weighted', badge: 'Recommended', text: 'Block-group estimates are split to 2020 blocks by each variable’s weight, and each block joins the zone that holds its internal point.', flow: 'BG → block point → zone' },
@@ -94,7 +92,13 @@
   const reqs = (ds: typeof chosen) => nCounties * Math.max(1, Math.ceil(varCount(ds) / 48))
   const tables = (ds: typeof chosen) => new Set(ds.map((d) => d.table)).size
   const ncesOn = (id: SourceId) => chosen.some((d) => sourceOf(d) === id)
-  const where = $derived(app.geo ? `${[...new Set(app.geo.counties.map((c) => c.state))].length > 1 ? 'several states' : ''}${nCounties} ${nCounties === 1 ? 'county' : 'counties'}` : 'counties pending')
+  const where = $derived.by(() => {
+    if (!app.geo) return app.geoBusy ? 'reading counties…' : ''
+    const states = [...new Set(app.geo.counties.map((c) => c.state))]
+    const st = states.length === 1 ? (STATE_NAMES[states[0]] ?? `state ${states[0]}`) : `${states.length} states`
+    return `${st} · ${nCounties} ${nCounties === 1 ? 'county' : 'counties'}`
+  })
+  const keyBadge = $derived(app.keyState === 'ok' ? 'Verified' : app.keyState === 'bad' ? 'Not accepted' : app.keyState === 'checking' ? 'Checking…' : app.blocked.length ? 'Required' : 'Not set')
 </script>
 
 <div class="wrap">
@@ -104,7 +108,7 @@
         <h1>Year & sources</h1>
         <p class="lead">Pick a target year. Each source uses that year, or the nearest earlier release.</p>
       </div>
-      <div class="years" role="radiogroup" aria-label="Target year">
+      <div class="years seg" role="radiogroup" aria-label="Target year">
         {#each years as y}
           <button type="button" role="radio" aria-checked={app.year === y} class:on={app.year === y} onclick={() => (app.year = y)}>{y}</button>
         {/each}
@@ -180,60 +184,55 @@
         <p class="fine">Applies to ACS block-group estimates. Decennial and TIGERweb counts are exact block counts either way; schools are points.</p>
       </section>
 
-      <div class="keys">
-        <section class="card keycard" class:ok={app.keyState === 'ok'} class:bad={app.keyState === 'bad'}>
-          <div class="kh">
-            <span class="ki"><Icon name="key" size={16} /></span>
-            <span class="kt">Census API key<small>{app.blocked.length ? `${app.blocked.length} of your variables need it` : 'ACS, Decennial and Population Estimates'}</small></span>
-            <span class="badge" class:ok={app.keyState === 'ok'} class:bad={app.keyState === 'bad'} class:warn={app.keyState === 'none'}>{keyLabel}</span>
-          </div>
-          <p>The Census API refuses requests without a key. It is free, and it is sent only to api.census.gov.</p>
-          <div class="krow">
-            <input
-              class="input mono"
-              type={showKey ? 'text' : 'password'}
-              placeholder="40-character key"
-              autocomplete="off"
-              spellcheck="false"
-              value={app.key}
-              oninput={(e) => app.setKey(e.currentTarget.value)}
-              onkeydown={(e) => e.key === 'Enter' && app.checkKey()}
-            />
-            <button class="btn icon" type="button" aria-label={showKey ? 'Hide key' : 'Show key'} onclick={() => (showKey = !showKey)}><Icon name="eye" size={15} /></button>
-            <button class="btn" type="button" onclick={() => app.checkKey()} disabled={!app.key.trim() || app.keyState === 'checking'}>Verify</button>
-          </div>
-          {#if app.keyState === 'bad'}
-            <div class="alert bad"><Icon name="alert" />The Census API did not accept this key. Keys are 40 letters and numbers, and need activating from the email Census sends.</div>
-          {/if}
-          <div class="kfoot">
-            <label class="rem"><input class="check" type="checkbox" bind:checked={app.rememberKey} />Remember on this device</label>
-            <a href={KEY_SIGNUP} target="_blank" rel="noreferrer">Request a free key <Icon name="ext" size={13} /></a>
-          </div>
-          {#if !app.hasKey}
-            <div class="alert info"><Icon name="info" />No key? Population and housing units (2020 block counts) and NCES layers still run. ACS and Decennial tables are skipped.</div>
-          {/if}
-        </section>
-        <section class="card keycard planned">
-          <div class="kh">
-            <span class="ki"><Icon name="key" size={15} /></span>
-            <span class="kt">CTPP API key<small>Optional</small></span>
-            <span class="badge">Planned</span>
-          </div>
-          <p>Only needed for CTPP 2017–2021 commute tables, which AASHTO issues separately from the Census key. CTPP tables are not wired in yet.</p>
-          <div class="krow">
-            <input class="input mono" type="password" placeholder="CTPP key" disabled />
-            <button class="btn" type="button" disabled>Verify</button>
-          </div>
-        </section>
-      </div>
     </div>
   </main>
 
   <aside>
     <div class="body scroll">
-      <div class="sec">
-        <h2>Live requests <span class="badge">{where}</span></h2>
-        <p class="lead">What the next run will fetch for the counties your zones cover.</p>
+      <section class="keycard" class:ok={app.keyState === 'ok'} class:bad={app.keyState === 'bad'}>
+        <div class="kh">
+          <span class="ki"><Icon name="key" size={15} /></span>
+          <h2>Census API key</h2>
+          <span class="badge" class:ok={app.keyState === 'ok'} class:bad={app.keyState === 'bad'} class:warn={keyBadge === 'Required'}>{keyBadge}</span>
+        </div>
+        <p>The Census API now refuses requests without a key. It is free, and it is sent only to api.census.gov.</p>
+        <div class="krow">
+          <input
+            class="input mono"
+            type="password"
+            placeholder="Paste your 40-character key"
+            aria-label="Census API key"
+            autocomplete="off"
+            spellcheck="false"
+            value={app.key}
+            oninput={(e) => app.setKey(e.currentTarget.value)}
+            onkeydown={(e) => e.key === 'Enter' && app.checkKey()}
+          />
+          <button class="btn" type="button" onclick={() => app.checkKey()} disabled={!app.key.trim() || app.keyState === 'checking'}>Verify</button>
+        </div>
+        {#if app.keyState === 'bad'}
+          <div class="alert bad"><Icon name="alert" />The Census API did not accept this key. Keys are 40 letters and numbers, and need activating from the email Census sends.</div>
+        {/if}
+        <label class="rem"><input class="check" type="checkbox" bind:checked={app.rememberKey} />Remember on this device</label>
+        <a class="klink" href={KEY_SIGNUP} target="_blank" rel="noreferrer">Don’t have one? Request a free key <Icon name="ext" size={13} /></a>
+        <p class="kfine">Also used for Population Estimates.{app.hasKey ? '' : ' Without a key, 2020 block counts and the NCES layers still run; ACS and Decennial tables are skipped.'}</p>
+      </section>
+      <section class="keycard plain">
+        <div class="kh">
+          <span class="ki"><Icon name="key" size={15} /></span>
+          <h2>CTPP API key</h2>
+          <span class="badge">Optional</span>
+        </div>
+        <p>Only needed for CTPP 2017–2021 commute tables. AASHTO issues it separately from the Census key. CTPP tables are not wired in yet.</p>
+        <div class="krow">
+          <input class="input mono" type="password" placeholder="Paste CTPP key" aria-label="CTPP API key" disabled />
+          <button class="btn" type="button" disabled>Verify</button>
+        </div>
+        <a class="klink" href="https://ctpp.transportation.org/" target="_blank" rel="noreferrer">Get a key from the CTPP data portal <Icon name="ext" size={13} /></a>
+      </section>
+      <div class="lrh">
+        <h2>Live requests</h2>
+        <span class="mono">{where}</span>
       </div>
       <ul class="reqs">
         <li class:off={!acsDefs.length}>
@@ -325,24 +324,21 @@
     color: var(--muted2);
   }
   .years {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    align-self: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 4px;
+    border-radius: 11px;
   }
   .years button {
-    height: 34px;
-    min-width: 62px;
-    padding: 0 12px;
-    border: 1px solid var(--line3);
-    border-radius: 9px;
-    background: var(--card);
-    color: var(--muted);
+    height: 32px;
+    padding: 0 13px;
     font-family: var(--mono);
     font-size: 13px;
+    color: var(--muted);
   }
   .years button.on {
     background: var(--accent);
-    border-color: var(--accent);
     color: var(--on-accent);
     font-weight: 600;
   }
@@ -518,57 +514,47 @@
     font-size: 11px;
     color: var(--faint);
   }
-  .keys {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: start;
-  }
-  @media (max-width: 1100px) {
-    .keys {
-      grid-template-columns: 1fr;
-    }
-  }
   .keycard {
     padding: 18px;
     display: flex;
     flex-direction: column;
     gap: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  }
+  .keycard.plain {
+    border-color: var(--line);
+    background: transparent;
   }
   .keycard.ok {
-    border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
+    border-color: color-mix(in srgb, var(--ok) 35%, var(--line));
+    background: color-mix(in srgb, var(--ok) 5%, var(--panel));
   }
   .keycard.bad {
     border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
   }
-  .keycard.planned {
-    opacity: 0.75;
-  }
   .kh {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+  }
+  .kh h2 {
+    flex: 1;
+    font-size: 14.5px;
   }
   .ki {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
     display: grid;
     place-items: center;
     background: var(--accent-soft);
     color: var(--accent);
     flex: none;
   }
-  .kt {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-weight: 600;
-  }
-  .kt small {
-    font-weight: 400;
-    font-size: 12px;
+  .keycard.plain .ki {
+    background: none;
     color: var(--muted2);
   }
   .keycard p {
@@ -577,37 +563,46 @@
     color: var(--muted);
     line-height: 1.5;
   }
+  .keycard .kfine {
+    font-size: 11.5px;
+    color: var(--muted2);
+  }
   .krow {
     display: flex;
     gap: 8px;
   }
-  .krow .btn.icon {
-    height: 38px;
-    width: 38px;
+  .krow .input {
+    flex: 1;
+    min-width: 0;
   }
-  .kfoot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    font-size: 13px;
-  }
-  .kfoot a {
+  .klink {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    font-size: 13px;
   }
   .rem {
     display: flex;
     align-items: center;
     gap: 8px;
+    font-size: 13px;
     color: var(--muted);
     cursor: pointer;
   }
+  .lrh {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .lrh .mono {
+    font-size: 11.5px;
+    color: var(--muted2);
+  }
   aside {
-    flex: 1 1 340px;
-    max-width: 420px;
+    flex: 1 1 360px;
+    max-width: 360px;
     display: flex;
     flex-direction: column;
     border-left: 1px solid var(--line);

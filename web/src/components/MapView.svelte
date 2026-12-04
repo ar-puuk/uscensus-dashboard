@@ -73,7 +73,13 @@
   let failed = $state(false)
 
   const colors = $derived(RAMP[theme])
-  const lineColor = $derived(theme === 'dark' ? '#c99a72' : '#b4682a')
+  // Neutral zone outlines and fill, as on the design boards; the data ramp takes over once values are shown.
+  const lineColor = $derived(theme === 'dark' ? '#7C8798' : '#7F8A9A')
+  // Outlines thicken as you zoom in; the fill thins so streets and places stay readable underneath.
+  const LINE_W = ['interpolate', ['linear'], ['zoom'], 8, 0.6, 10, 0.9, 13, 1.4, 16, 2] as unknown as ExpressionSpecification
+  const FILL_OPACITY = ['interpolate', ['linear'], ['zoom'], 8, 0.72, 12, 0.55, 15, 0.4] as unknown as ExpressionSpecification
+  /** First label layer of the basemap: zones go underneath it so place names stay on top. */
+  const labelLayer = () => map?.getStyle().layers.find((l) => l.type === 'symbol')?.id
 
   function bbox(fc: GeoJSON.FeatureCollection): [number, number, number, number] | null {
     let b: [number, number, number, number] | null = null
@@ -94,20 +100,32 @@
       breaks.forEach((b, i) => st.push(b, colors[Math.min(i + 1, colors.length - 1)]))
       step = st
     }
-    return ['case', ['==', ['feature-state', 'v'], null], theme === 'dark' ? 'rgba(255,154,77,0.06)' : 'rgba(180,83,10,0.05)', step] as unknown as ExpressionSpecification
+    const base = theme === 'dark' ? '#1A202A' : '#E4E9F0'
+    const hover = theme === 'dark' ? '#3A2A1E' : '#F6DCC6'
+    return [
+      'case',
+      ['==', ['feature-state', 'v'], null],
+      ['case', ['boolean', ['feature-state', 'hover'], false], hover, base],
+      step,
+    ] as unknown as ExpressionSpecification
   }
 
   function addLayers() {
     if (!map || !data) return
     if (!map.getSource('zones')) map.addSource('zones', { type: 'geojson', data })
     if (!map.getLayer('zones-fill')) {
-      map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': fillColor(), 'fill-opacity': values ? 0.88 : 1 } })
-      map.addLayer({
-        id: 'zones-line',
-        type: 'line',
-        source: 'zones',
-        paint: { 'line-color': values ? (theme === 'dark' ? 'rgba(11,13,16,0.55)' : 'rgba(255,255,255,0.8)') : lineColor, 'line-width': values ? 0.5 : 0.9 },
-      })
+      const before = labelLayer()
+      map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': fillColor(), 'fill-opacity': values ? 0.88 : FILL_OPACITY } }, before)
+      map.addLayer(
+        {
+          id: 'zones-line',
+          type: 'line',
+          source: 'zones',
+          layout: { 'line-join': 'round' },
+          paint: { 'line-color': values ? (theme === 'dark' ? 'rgba(11,13,16,0.55)' : 'rgba(255,255,255,0.8)') : lineColor, 'line-width': values ? 0.5 : LINE_W },
+        },
+        before,
+      )
       map.addLayer({
         id: 'zones-hover',
         type: 'line',
@@ -184,9 +202,9 @@
       map.setFeatureState({ source: 'zones', id }, { v: values ? (values.get(id) ?? 0) : null })
     }
     map.setPaintProperty('zones-fill', 'fill-color', fillColor())
-    map.setPaintProperty('zones-fill', 'fill-opacity', values ? 0.88 : 1)
+    map.setPaintProperty('zones-fill', 'fill-opacity', values ? 0.88 : FILL_OPACITY)
     map.setPaintProperty('zones-line', 'line-color', values ? (theme === 'dark' ? 'rgba(11,13,16,0.55)' : 'rgba(255,255,255,0.8)') : lineColor)
-    map.setPaintProperty('zones-line', 'line-width', values ? 0.5 : 0.9)
+    map.setPaintProperty('zones-line', 'line-width', values ? 0.5 : LINE_W)
   }
 
   let lastSel: number | null = null
@@ -222,7 +240,7 @@
         style: styleFor(basemap, theme),
         bounds: data ? (bbox(data) ?? undefined) : [-125, 24, -66, 50],
         fitBoundsOptions: { padding: 48 },
-        attributionControl: { compact: true },
+        attributionControl: { compact: false },
         dragRotate: false,
         pitchWithRotate: false,
       })

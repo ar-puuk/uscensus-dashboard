@@ -1,0 +1,50 @@
+// Screenshots each step at the size of its design board (e2e/out/compare/<Board>.png), for side-by-side review
+// against .design-canvas boards (rendered with e2e/boards.mjs).   THEME=light node e2e/compare.mjs
+import { chromium } from 'playwright'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fakeCensus } from './fake-census.mjs'
+const theme = process.env.THEME ?? 'dark'
+const out = path.resolve(import.meta.dirname, 'out/compare')
+fs.mkdirSync(out, { recursive: true })
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const page = await browser.newPage({ viewport: { width: 1440, height: 977 } })
+page.on('pageerror', (e) => console.log('pageerror', String(e).slice(0, 300)))
+const census = await fakeCensus(page)
+await page.addInitScript((t) => { localStorage.setItem('zds.theme', t); localStorage.removeItem('zds.censusKey') }, theme)
+const shot = async (name, h) => {
+  await page.setViewportSize({ width: 1440, height: h })
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: path.join(out, `${theme}-${name}.png`) })
+}
+await page.goto('http://localhost:5199/')
+await page.getByText('Local engine ready').waitFor({ timeout: 120000 })
+await shot('Main', 977)
+await page.getByRole('button', { name: 'Try sample zones' }).click()
+await page.getByText('2020 blocks matched').waitFor({ timeout: 180000 })
+census.setBlocks((await page.evaluate(() => window.__db.query('SELECT geoid FROM blocks'))).map((r) => String(r.geoid)))
+await page.mouse.move(700, 450)
+await shot('Zones', 960)
+await page.getByRole('button', { name: /Year & sources/ }).last().click()
+await shot('Sources', 1460)
+await page.evaluate(() => window.__app.setKey('a'.repeat(40)))
+await page.getByRole('button', { name: /Choose variables/ }).click()
+await shot('Variables', 2146)
+await page.getByRole('button', { name: /Custom variable/ }).click()
+await page.getByRole('button', { name: /B01001/ }).click()
+await page.getByText('Output columns').waitFor({ timeout: 60000 })
+await page.getByRole('button', { name: 'Combine' }).first().click()
+await page.getByRole('button', { name: 'Breakpoints' }).first().click()
+await page.getByLabel('Breakpoints for Age').fill('5, 18, 65')
+await page.getByLabel('Breakpoints for Age').press('Enter')
+await page.getByLabel('Breakpoints for Age').blur()
+await page.locator('.prev tbody tr').nth(2).waitFor({ timeout: 60000 }).catch(() => {})
+await shot('Builder', 1127)
+await page.getByRole('button', { name: /^(Add|Save) \d+ columns/ }).click()
+await page.getByRole('button', { name: /Compute \d+ columns/ }).click()
+await page.getByRole('heading', { name: 'Control totals' }).waitFor({ timeout: 240000 })
+await page.mouse.move(650, 380)
+await shot('Review', 970)
+await page.getByRole('button', { name: /^Export/ }).click()
+await shot('Export', 960)
+await browser.close()

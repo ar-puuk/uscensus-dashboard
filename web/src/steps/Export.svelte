@@ -23,6 +23,35 @@
   const rollName = $derived(app.parentField ? `${baseName}_by_${app.parentField.replace(/[^\w.-]+/g, '_')}.csv` : '')
   const sizeOf = (name: string) => last?.files.find((f) => f.name === name)?.bytes
   const fmtBytes = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} B`)
+  // Rough sizes before writing (exact ones replace them after a download): vertices and cells times typical bytes.
+  const vertices = $derived.by(() => {
+    let n = 0
+    const walk = (c: unknown): void => {
+      if (Array.isArray(c) && typeof c[0] === 'number') n++
+      else if (Array.isArray(c)) c.forEach(walk)
+    }
+    for (const f of app.zonesGj?.features ?? []) if (f.geometry && 'coordinates' in f.geometry) walk(f.geometry.coordinates)
+    return n
+  })
+  const cells = $derived((app.zones?.count ?? 0) * (valueCols.length + 1 + app.outKeep.length))
+  const estimate = (f: ExportFormat | 'docs'): number => {
+    const geom = vertices * 16
+    switch (f) {
+      case 'gpkg': return geom * 1.15 + cells * 9 + 98304
+      case 'shp': return geom * 1.05 + cells * 14
+      case 'parquet': return (geom + cells * 8) * 0.55
+      case 'fgb': return geom * 1.05 + cells * 9
+      case 'geojson': return vertices * 40 + cells * 16
+      case 'kml': return vertices * 44 + cells * 40
+      case 'csv': return cells * 9
+      case 'xlsx': return cells * 7 + 8192
+      default: return 4096
+    }
+  }
+  const approx = (b: number) => `≈ ${fmtBytes(Math.max(1024, b))}`
+  const totalEst = $derived(
+    formats.reduce((a, f) => a + estimate(f), 0) * (zipped ? 0.6 : 1) + (docs ? 12000 : 0),
+  )
   const snippet = $derived.by(() => {
     const lines = ['INSTALL spatial; LOAD spatial;', '']
     for (const f of FORMATS.map((x) => x.id).filter((x) => formats.includes(x))) {
@@ -53,14 +82,14 @@
   const contents = $derived([
     ...formats.map((f) => {
       const x = FORMATS.find((y) => y.id === f)!
-      return { icon: 'file' as const, name: f === 'shp' ? `${baseName}.shp .shx .dbf .prj .cpg` : `${baseName}.${x.ext}`, note: x.label, file: f === 'shp' ? `${baseName}.shp` : `${baseName}.${x.ext}` }
+      return { icon: 'file' as const, name: f === 'shp' ? `${baseName}_shp.zip` : `${baseName}.${x.ext}`, note: '', file: f === 'shp' ? `${baseName}.shp` : `${baseName}.${x.ext}`, est: estimate(f) }
     }),
-    ...(app.parentField ? [{ icon: 'table' as const, name: rollName, note: `Totals by ${app.parentField}`, file: rollName }] : []),
+    ...(app.parentField ? [{ icon: 'table' as const, name: rollName, note: `Totals by ${app.parentField}`, file: rollName, est: cells * 2 }] : []),
     ...(docs
       ? [
-          { icon: 'book' as const, name: 'data_dictionary.csv', note: 'Field, label, source table, formula, method', file: 'data_dictionary.csv' },
-          { icon: 'book' as const, name: 'methods.md', note: 'Sources, allocation and QA results, ready to cite', file: 'methods.md' },
-          { icon: 'refresh' as const, name: 'recipe.json', note: 'Open it here to repeat the run next year', file: 'recipe.json' },
+          { icon: 'book' as const, name: 'data_dictionary.csv', note: 'Field, label, source table, vintage, weight', file: 'data_dictionary.csv', est: valueCols.length * 160 },
+          { icon: 'book' as const, name: 'methods.md', note: 'Sources, allocation and QA results, ready to cite', file: 'methods.md', est: 6000 },
+          { icon: 'refresh' as const, name: 'recipe.json', note: 'Rerun next year with one click', file: 'recipe.json', est: 2500 },
         ]
       : []),
   ])
@@ -68,6 +97,21 @@
   function toggle(f: ExportFormat) {
     formats = formats.includes(f) ? formats.filter((x) => x !== f) : [...formats, f]
   }
+  /** "Table only" stands for CSV and Excel together; its chips pick either one. */
+  const tableOn = $derived(formats.includes('csv') || formats.includes('xlsx'))
+  function toggleTable() {
+    formats = tableOn ? formats.filter((x) => x !== 'csv' && x !== 'xlsx') : [...formats, 'csv', 'xlsx']
+  }
+  const info = (id: ExportFormat) => FORMATS.find((f) => f.id === id)!
+  const BLURB: Partial<Record<ExportFormat, string>> = {
+    gpkg: 'One file, full names, opens everywhere',
+    shp: 'For TransCAD, Cube and older tools',
+    parquet: 'Smallest; for Python, R and DuckDB',
+    fgb: 'Streams fast in web maps',
+    geojson: 'Always in WGS 84',
+    kml: 'For Google Earth',
+  }
+
 
   async function go() {
     const ctx = app.exportContext()
@@ -90,6 +134,16 @@
   }
 </script>
 
+{#snippet card(id: ExportFormat)}
+  {@const f = info(id)}
+  {@const on = formats.includes(id)}
+  <button type="button" class="fmt" class:on aria-pressed={on} title={f.blurb} onclick={() => toggle(id)}>
+    <span class="fh"><span class="fn">{f.label}</span>{#if on}<span class="tick"><Icon name="check" size={12} /></span>{/if}</span>
+    <span class="mono fe">.{id === 'shp' ? 'zip' : f.ext}</span>
+    <span class="fb">{BLURB[id] ?? f.blurb}</span>
+  </button>
+{/snippet}
+
 <div class="wrap">
   <main class="scroll">
     <div class="inner">
@@ -101,24 +155,30 @@
       <section>
         <h2 class="eyebrow">Format</h2>
         <div class="fmts">
-          {#each FORMATS as f}
-            {@const on = formats.includes(f.id)}
-            <button type="button" class="fmt" class:on aria-pressed={on} onclick={() => toggle(f.id)}>
-              <span class="fh"><span class="fn">{f.label}</span>{#if on}<span class="tick"><Icon name="check" size={12} /></span>{/if}</span>
-              <span class="mono fe">.{f.id === 'shp' ? 'zip' : f.ext}</span>
-              <span class="fb">{f.blurb}</span>
-            </button>
+          {#each ['gpkg', 'shp', 'parquet'] as const as id}
+            {@render card(id)}
           {/each}
-          <button type="button" class="fmt" disabled title="No browser library writes file geodatabases yet">
+          <button type="button" class="fmt" disabled title="No browser library writes file geodatabases yet; GeoPackage opens directly in ArcGIS Pro">
             <span class="fh"><span class="fn">File geodatabase</span><span class="badge">Planned</span></span>
             <span class="mono fe">.gdb.zip</span>
-            <span class="fb">For ArcGIS Pro. Use GeoPackage meanwhile: ArcGIS Pro opens it directly.</span>
+            <span class="fb">For ArcGIS Pro</span>
           </button>
+          {#each ['fgb', 'geojson', 'kml'] as const as id}
+            {@render card(id)}
+          {/each}
+          <div class="fmt" class:on={tableOn} role="button" tabindex="0" aria-pressed={tableOn} onclick={toggleTable} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleTable())}>
+            <span class="fh"><span class="fn">Table only</span>{#if tableOn}<span class="tick"><Icon name="check" size={12} /></span>{/if}</span>
+            <span class="mono fe sub">
+              {#each ['csv', 'xlsx'] as const as t}
+                <button type="button" class="subf" aria-pressed={formats.includes(t)} title={info(t).blurb} onclick={(e) => { e.stopPropagation(); toggle(t) }}>.{t}</button>
+              {/each}
+            </span>
+            <span class="fb">No geometry, keyed on {app.idField}</span>
+          </div>
         </div>
       </section>
 
       <section class="opts">
-        <h2 class="eyebrow">Options</h2>
         <div class="grid">
           <label class="fld">
             Coordinate system
@@ -126,41 +186,35 @@
               <option value="source">Same as upload · {srcLabel}</option>
               <option value="wgs84">WGS 84 · EPSG:4326</option>
             </select>
-            {#if formats.some((f) => f === 'geojson' || f === 'kml')}<small>GeoJSON and KML are always WGS 84.</small>{/if}
           </label>
           <label class="fld">
             File name
             <input class="input mono" bind:value={baseName} />
           </label>
-          <label class="fld">
-            Decimal places for estimates
-            <select class="select" bind:value={decimals}>
-              {#each [0, 1, 2, 3, 4] as d}<option value={d}>{d}{d === 0 ? ' (whole numbers)' : ''}</option>{/each}
+        </div>
+        <div class="optline">
+          <label>Decimal places
+            <select class="select sm" bind:value={decimals} title="ACS values are split to blocks, so they are fractional. Counts that are always whole stay integers.">
+              {#each [0, 1, 2, 3, 4] as d}<option value={d}>{d}</option>{/each}
             </select>
-            <small>ACS values are split to blocks, so they are fractional. Counts that are always whole stay integers.</small>
           </label>
-          <div class="fld">
-            Documentation
-            <div class="tog">
-              <button type="button" class="switch" role="switch" aria-checked={docs} aria-label="Include documentation" onclick={() => (docs = !docs)}><span></span></button>
-              <span>Data dictionary, methods and recipe</span>
-            </div>
-          </div>
+          <label><input class="check" type="checkbox" bind:checked={docs} />Include data dictionary, methods and recipe</label>
+          {#if formats.some((f) => f === 'geojson' || f === 'kml')}<span class="fine">GeoJSON and KML are always WGS 84.</span>{/if}
         </div>
       </section>
 
-      <section class="card bundle">
-        <div class="bh"><span>{zipped ? 'Bundle' : 'File'}</span><span class="mono">{outName}</span></div>
-        {#each contents as c}
-          {@const b = sizeOf(c.file)}
-          <div class="bi"><Icon name={c.icon} size={14} /><span class="mono">{c.name}</span><span class="bn">{c.note}</span>{#if b != null}<span class="mono sz">{fmtBytes(b)}</span>{/if}</div>
-        {/each}
-        {#if last}<div class="bf mono">Last download: {last.name} · {fmtBytes(last.size)}{zipped ? ' zipped' : ''}</div>{/if}
-      </section>
-
-      <section class="card sqlp">
-        <div class="bh"><span>Open in DuckDB</span><button class="btn sm ghost" type="button" onclick={copySnippet}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy'}</button></div>
-        <pre class="mono">{snippet}</pre>
+      <section>
+        <div class="bhead"><h2>{zipped ? 'Bundle' : 'File'}</h2><span class="mono">{last ? `${fmtBytes(last.size)}${zipped ? ' zipped' : ''}` : `${approx(totalEst)}${zipped ? ' zipped' : ''}`}</span></div>
+        <div class="card bundle">
+          {#each contents as c}
+            {@const b = sizeOf(c.file)}
+            <div class="bi">
+              <Icon name={c.icon} size={14} />
+              <span class="bt"><span class="mono">{c.name}</span>{#if c.note}<small>{c.note}</small>{/if}</span>
+              <span class="mono sz">{b != null ? fmtBytes(b) : approx(c.est)}</span>
+            </div>
+          {/each}
+        </div>
       </section>
     </div>
   </main>
@@ -174,7 +228,7 @@
         <dt>Target year</dt><dd class="num">{app.year}</dd>
         <dt>Allocation</dt><dd>{app.result?.allocation === 'area' ? 'Area-weighted' : 'Block-weighted'}{app.result?.integerized ? ' · whole numbers' : ''}</dd>
         {#if app.result?.vintages.pep}<dt>Scaled by</dt><dd>Pop. Estimates {app.result.vintages.pep}</dd>{/if}
-        <dt>QA</dt><dd>{app.warnings.length ? `${app.warnings.length} warning${app.warnings.length === 1 ? '' : 's'} noted` : 'All checks passed'}</dd>
+        <dt>QA</dt><dd class:qaw={app.warnings.length > 0} class:qao={!app.warnings.length}>{app.warnings.length ? `${app.warnings.length} warning${app.warnings.length === 1 ? '' : 's'} noted` : 'All checks passed'}</dd>
       </dl>
 
       {#if formats.includes('shp')}
@@ -191,6 +245,11 @@
         </section>
       {/if}
 
+      <section>
+        <div class="sqlh"><h3 class="eyebrow">SQL · open in DuckDB</h3><button class="mini" type="button" aria-label="Copy SQL" title={copied ? 'Copied' : 'Copy'} onclick={copySnippet}><Icon name={copied ? 'check' : 'copy'} size={14} /></button></div>
+        <pre class="sql mono">{snippet}</pre>
+      </section>
+
       {#if err}<div class="alert bad"><Icon name="alert" />{err}</div>{/if}
       {#if last}
         <div class="alert ok">
@@ -199,11 +258,11 @@
         </div>
       {/if}
     </div>
-    <div class="footer">
-      <button class="btn ghost" type="button" onclick={() => app.go('review')}>Back to review</button>
-      <button class="btn primary" type="button" disabled={!formats.length || busy || !baseName.trim()} onclick={go}>
+    <div class="footer col">
+      <button class="btn primary lg dl" type="button" disabled={!formats.length || busy || !baseName.trim()} onclick={go}>
         {#if busy}<span class="spin"></span>Writing…{:else}<Icon name="download" size={16} />Download{zipped ? ' bundle' : ''}{/if}
       </button>
+      <button class="back" type="button" onclick={() => app.go('review')}>Back to review</button>
     </div>
   </aside>
 </div>
@@ -215,20 +274,6 @@
     text-align: right;
     font-size: 11px;
     color: var(--muted);
-  }
-  .bf {
-    padding: 8px 14px 10px;
-    font-size: 11.5px;
-    color: var(--faint);
-  }
-  .sqlp pre {
-    margin: 0;
-    padding: 10px 14px 14px;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--muted);
-    white-space: pre-wrap;
-    word-break: break-all;
   }
   .fmt:disabled {
     opacity: 0.5;
@@ -291,8 +336,112 @@
   }
   .fmts {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
+  }
+  @media (max-width: 1200px) {
+    .fmts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  div.fmt {
+    cursor: pointer;
+  }
+  .fe.sub {
+    display: flex;
+    gap: 4px;
+  }
+  .subf {
+    padding: 0 5px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: none;
+    color: var(--faint);
+    font: inherit;
+  }
+  .subf[aria-pressed='true'] {
+    color: var(--link);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .optline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 22px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .optline label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .optline .select {
+    width: 70px;
+  }
+  .bhead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .bhead .mono {
+    font-size: 12px;
+    color: var(--muted2);
+  }
+  .bt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .bt small {
+    font-size: 11.5px;
+    color: var(--muted2);
+  }
+  .sqlh {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sql {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .qaw {
+    color: var(--warn);
+  }
+  .qao {
+    color: var(--ok);
+  }
+  .footer.col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .dl {
+    justify-content: center;
+    height: 46px;
+    font-size: 15px;
+  }
+  .back {
+    align-self: center;
+    padding: 2px 6px;
+    border: 0;
+    background: none;
+    color: var(--muted2);
+    font-size: 13px;
+  }
+  .back:hover {
+    color: var(--text);
   }
   .fmt {
     display: flex;
@@ -351,35 +500,9 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .fld small {
-    font-size: 12px;
-    color: var(--faint);
-    line-height: 1.45;
-  }
-  .tog {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 38px;
-    color: var(--text);
-    font-size: 13px;
-  }
   .bundle {
     overflow: hidden;
     gap: 0;
-  }
-  .bh {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--line);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .bh .mono {
-    font-weight: 400;
-    color: var(--link);
   }
   .bi {
     display: flex;
@@ -396,14 +519,9 @@
   .bi .mono {
     color: var(--text);
   }
-  .bn {
-    margin-left: auto;
-    color: var(--faint);
-    text-align: right;
-  }
   aside {
-    flex: 1 1 320px;
-    max-width: 400px;
+    flex: 1 1 360px;
+    max-width: 360px;
     display: flex;
     flex-direction: column;
     border-left: 1px solid var(--line);

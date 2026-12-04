@@ -27,8 +27,8 @@
   let moe = $state(!!editing?.moe)
   let extra = $state<ExtraLines[]>([])
 
-  // Manual groups: a value picked (by click or keyboard) waits for a group to move into; drag works too.
-  let moving = $state<{ dim: number; value: string } | null>(null)
+  // Lines are moved between output columns by dragging, or by picking one (click / keyboard) and then "Move here".
+  let moving = $state<string | null>(null)
   let dropTarget = $state<string | null>(null)
 
   // "Add column" editor
@@ -142,7 +142,9 @@
           ? binValues(d, prev.breaks ?? []).bins.map((b) => ({ name: b.label, values: [...b.values] }))
           : prev.mode === 'keep'
             ? d.values.map((v) => ({ name: v || 'None', values: [v] }))
-            : [{ name: 'Group 1', values: [...d.values] }]
+            : prev.mode === 'pick'
+              ? [{ name: 'Selected', values: [...(prev.pick ?? [])] }]
+              : [{ name: 'Group 1', values: [...d.values] }]
       rules[i] = { mode, groups }
       return
     }
@@ -166,9 +168,9 @@
   }
   const groupOf = (r: DimRule, v: string) => (r.groups ?? []).findIndex((g) => g.values.includes(v))
 
-  function toggleBreak(i: number, lb: number) {
-    const cur = rules[i].breaks ?? []
-    rules[i] = { ...rules[i], breaks: cur.includes(lb) ? cur.filter((b) => b !== lb) : [...cur, lb].sort((a, b) => a - b) }
+  function setBreaks(i: number, text: string) {
+    const nums = [...new Set(text.split(/[\s,;]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0))].sort((a, b) => a - b)
+    rules[i] = { ...rules[i], breaks: nums }
   }
 
   function togglePick(i: number, v: string) {
@@ -215,13 +217,65 @@
     const others = app.chosen.filter((d) => d.id !== (editing?.id ?? '')).flatMap((d) => d.columns.map((c) => c.name))
     return columns.map((c) => c.name).filter((n) => others.includes(n))
   })
-  // Colour index per value, alternating per bin, so bins read as groups.
-  function binIndex(i: number): Map<string, number> {
-    const m = new Map<string, number>()
-    const d = table!.dims[i]
-    if (rules[i].mode !== 'breaks' || !d.bounds) return m
-    binValues(d, rules[i].breaks ?? []).bins.forEach((b, k) => b.values.forEach((v) => m.set(v, k)))
-    return m
+  // ---- Line list: one row per value of the dimensions that are not combined away, with the lines it sums.
+  const COLORS = ['#6AA9E0', '#5BD49B', '#FF9A4D', '#C4A3E0', '#E8B07A', '#A9C7E8', '#F28B82', '#9FD3C7']
+  const colorOf = (k: number) => (k < 0 ? 'transparent' : COLORS[k % COLORS.length])
+  const active = $derived(table ? table.dims.filter((_, i) => rules[i]?.mode !== 'combine').map((d) => d.index) : [])
+  /** The one dimension lines can be dragged along (when exactly one is not combined). */
+  const dragDim = $derived(active.length === 1 ? table!.dims.findIndex((d) => d.index === active[0]) : -1)
+  const baseCols = $derived(columns.slice(0, extraStart))
+  interface Unit {
+    key: string
+    label: string
+    value: string
+    lines: string[]
+    col: number
+  }
+  const units = $derived.by((): Unit[] => {
+    if (!table) return []
+    const colOf = new Map<string, number>()
+    baseCols.forEach((c, k) => c.terms.forEach((t) => colOf.set(t.v, k)))
+    const m = new Map<string, Unit>()
+    for (const l of table.leaves) {
+      const vals = active.map((i) => l.path[i] ?? '')
+      const key = vals.join('\u0001')
+      let u = m.get(key)
+      if (!u) {
+        u = { key, label: vals.filter(Boolean).join(' · ') || 'All lines', value: dragDim >= 0 ? (l.path[table.dims[dragDim].index] ?? '') : '', lines: [], col: colOf.get(l.v) ?? -1 }
+        m.set(key, u)
+      }
+      u.lines.push(l.v)
+    }
+    const list = [...m.values()]
+    return [...list.filter((u) => u.col >= 0).sort((a, b) => a.col - b.col), ...list.filter((u) => u.col < 0)]
+  })
+  const shortLine = (v: string) => v.replace(/^[A-Z]+\d+[A-Z]*_/, '_').replace(/[EN]$/, '')
+  const linesText = (ls: string[]) => (ls.length <= 2 ? ls.map(shortLine).join(' + ') : `Σ ${ls.length} lines`)
+  const formula = (ls: string[]) => (ls.length <= 2 ? ls.map((v) => v.replace(/[EN]$/, '')).join(' + ') : `Σ ${ls.length} lines`)
+
+  /** Move a value of the drag dimension to the column holding `toValue`, out of every column (null), or into a new column ('new'). */
+  function moveUnit(value: string, to: string | null | 'new') {
+    if (dragDim < 0) return
+    if (rules[dragDim].mode !== 'manual') setMode(dragDim, 'manual')
+    const r = rules[dragDim]
+    if (to === 'new') {
+      addGroup(dragDim)
+      moveValue(dragDim, value, (rules[dragDim].groups ?? []).length - 1)
+    } else moveValue(dragDim, value, to == null ? -1 : groupOf(r, to))
+    rules[dragDim] = { ...rules[dragDim], groups: (rules[dragDim].groups ?? []).filter((g) => g.values.length) }
+    moving = null
+  }
+  /** Leave a whole output column out (its values move to "not counted"). */
+  function dropColumn(k: number) {
+    for (const u of units.filter((x) => x.col === k)) moveUnit(u.value, null)
+  }
+  const firstValueOf = (k: number) => units.find((u) => u.col === k)?.value ?? null
+  function onDrop(e: DragEvent, to: string | null | 'new') {
+    e.preventDefault()
+    dropTarget = null
+    const raw = e.dataTransfer?.getData('text/x-zds-value') ?? ''
+    // Values travel as "v:<value>" so an empty value ("(none)") is not mistaken for a drop with no data.
+    if (raw.startsWith('v:')) moveUnit(raw.slice(2), to)
   }
 
   function save() {
@@ -277,6 +331,8 @@
     }, 600)
   })
   onDestroy(() => clearTimeout(previewTimer))
+  /** Preview headers drop the prefix the columns share, so they fit the panel. */
+  const shortName = (n: string) => (prefix && n.startsWith(prefix + '_') ? n.slice(prefix.length + 1) : n)
 </script>
 
 <div class="wrap">
@@ -325,204 +381,167 @@
       {#if err}<div class="alert bad"><Icon name="alert" />{err}</div>{/if}
 
       {#if table}
-        <section class="dims">
-          <div class="sh"><h2>Dimensions</h2><span>read from the table's labels{#if table.marginals.length} · {table.marginals.length} subtotal lines skipped{/if}</span></div>
-          {#each table.dims as d, i (i)}
-            {@const r = rules[i]}
-            {@const bins = binIndex(i)}
-            {@const mis = r.mode === 'breaks' && d.bounds ? binValues(d, r.breaks ?? []).misaligned : []}
-            <div class="dim card">
-              <div class="dh">
-                <span class="dt">{d.title}<small>{d.values.length} values{d.bounds ? ' · ordered' : ''}</small></span>
-                <div class="seg" role="group" aria-label="How to use {d.title}">
-                  <button type="button" aria-pressed={r.mode === 'combine'} onclick={() => setMode(i, 'combine')}>Combine</button>
-                  <button type="button" aria-pressed={r.mode === 'keep'} onclick={() => setMode(i, 'keep')}>Keep each</button>
-                  {#if d.bounds}<button type="button" aria-pressed={r.mode === 'breaks'} onclick={() => setMode(i, 'breaks')}>Breakpoints</button>{/if}
-                  <button type="button" aria-pressed={r.mode === 'pick'} onclick={() => setMode(i, 'pick')}>Pick</button>
-                  <button type="button" aria-pressed={r.mode === 'manual'} onclick={() => setMode(i, 'manual')}>Manual</button>
+        <div class="cols2">
+          <section class="card dims">
+            <div class="dsh"><h2>Dimensions</h2><span class="mono">read from the table's labels</span></div>
+            {#each table.dims as d, i (i)}
+              {@const r = rules[i]}
+              {@const mis = r.mode === 'breaks' && d.bounds ? binValues(d, r.breaks ?? []).misaligned : []}
+              <div class="dim">
+                <div class="dh">
+                  <span class="dt">{d.title}<small class="mono">{d.values.length} values{d.bounds ? ' · ordered' : ''}</small></span>
+                  <div class="seg" role="group" aria-label="How to use {d.title}">
+                    <button type="button" aria-pressed={r.mode === 'combine'} onclick={() => setMode(i, 'combine')}>Combine</button>
+                    <button type="button" aria-pressed={r.mode === 'keep'} onclick={() => setMode(i, 'keep')}>Keep</button>
+                    {#if d.bounds}<button type="button" aria-pressed={r.mode === 'breaks'} onclick={() => setMode(i, 'breaks')}>Breakpoints</button>{/if}
+                    <button type="button" aria-pressed={r.mode === 'pick'} onclick={() => setMode(i, 'pick')}>Pick</button>
+                    <button type="button" aria-pressed={r.mode === 'manual'} onclick={() => setMode(i, 'manual')}>Manual</button>
+                  </div>
                 </div>
-              </div>
-              {#if r.mode === 'breaks'}
-                <p class="hint">Click a value to start a new group there.</p>
-                <div class="vals">
-                  {#each d.values as v, k}
-                    {@const lb = d.bounds?.[k]}
-                    {@const isBreak = lb != null && (r.breaks ?? []).includes(lb)}
-                    <button type="button" class="val" class:brk={isBreak} data-bin={(bins.get(v) ?? 0) % 2} disabled={lb == null || !Number.isFinite(lb) || k === 0} onclick={() => lb != null && toggleBreak(i, lb)}>
-                      {#if isBreak}<span class="cut"></span>{/if}{v || '(none)'}
-                    </button>
-                  {/each}
-                </div>
-                {#if mis.length}<div class="alert warn"><Icon name="alert" />Break {mis.join(', ')} falls inside a Census category; that category stays in the lower group.</div>{/if}
-              {:else if r.mode === 'manual'}
-                {@const gs = r.groups ?? []}
-                {@const left = d.values.filter((v) => groupOf(r, v) < 0)}
-                <p class="hint">Drag values between groups, or click a value and then <b>Move here</b>. Values left out are not counted.</p>
-                <div class="mboard">
-                  {#each [...gs.map((g, k) => ({ k, g })), { k: -1, g: { name: 'Left out', values: left } }] as { k, g } (k)}
-                    {@const tid = `${i}:${k}`}
-                    <div
-                      class="mcol"
-                      class:out={k < 0}
-                      class:over={dropTarget === tid}
-                      data-bin={k < 0 ? '' : k % 2}
-                      role="group"
-                      aria-label={k < 0 ? 'Left out' : `Group ${g.name}`}
-                      ondragover={(e) => { e.preventDefault(); dropTarget = tid }}
-                      ondragleave={() => dropTarget === tid && (dropTarget = null)}
-                      ondrop={(e) => {
-                        e.preventDefault()
-                        const v = e.dataTransfer?.getData('text/plain')
-                        dropTarget = null
-                        if (v != null && d.values.includes(v)) moveValue(i, v, k)
-                        moving = null
-                      }}
-                    >
-                      <div class="mgh">
-                        {#if k < 0}
-                          <span class="mlo">Left out</span>
-                        {:else}
-                          <input class="input sm" value={g.name} aria-label="Group name" onchange={(e) => renameGroup(i, k, e.currentTarget.value)} />
-                        {/if}
-                        <span class="mono n">{g.values.length}</span>
-                        {#if k >= 0}<button class="mini" type="button" aria-label="Remove group {g.name}" onclick={() => removeGroup(i, k)}><Icon name="x" size={13} /></button>{/if}
-                      </div>
-                      {#if moving && moving.dim === i && groupOf(r, moving.value) !== k}
-                        <button class="btn sm movehere" type="button" onclick={() => { moveValue(i, moving!.value, k); moving = null }}>Move “{moving.value}” here</button>
-                      {/if}
-                      <div class="chips">
-                        {#each g.values as v (v)}
-                          <button
-                            type="button"
-                            class="chip"
-                            draggable="true"
-                            aria-pressed={moving?.dim === i && moving.value === v}
-                            ondragstart={(e) => { e.dataTransfer?.setData('text/plain', v); moving = null }}
-                            onclick={() => (moving = moving?.dim === i && moving.value === v ? null : { dim: i, value: v })}
-                          >{v || '(none)'}</button>
-                        {/each}
-                        {#if !g.values.length}<span class="empty-col">Drop values here</span>{/if}
-                      </div>
-                    </div>
-                  {/each}
-                  <button class="btn sm ghost addg" type="button" onclick={() => addGroup(i)}><Icon name="plus" size={13} />Add group</button>
-                </div>
-              {:else if r.mode === 'pick'}
-                <div class="vals">
-                  {#each d.values as v}
-                    <label class="val pickv" class:off={!(r.pick ?? []).includes(v)}><input class="check" type="checkbox" checked={(r.pick ?? []).includes(v)} onchange={() => togglePick(i, v)} />{v || '(none)'}</label>
-                  {/each}
-                </div>
-              {:else}
-                <div class="vals static">
-                  {#each d.values as v}<span class="val" class:dim-off={r.mode === 'combine'}>{v || '(none)'}</span>{/each}
-                </div>
-              {/if}
-            </div>
-          {/each}
-          <p class="fine">Combine sums a dimension away. Keep writes a column per value. Breakpoints group ordered values. Pick keeps only the values you tick, summed. Manual lets you name groups and assign each value.</p>
-        </section>
-
-        <section class="out card">
-          <div class="oh"><h2>Output columns · {columns.length}</h2><button class="btn sm ghost" type="button" onclick={() => startAdd()}><Icon name="plus" size={13} />Add column</button></div>
-          <div class="ol scroll">
-            {#each columns as c, k (k)}
-              {@const gen = generated[k]?.name ?? c.name}
-              {@const xi = k - extraStart}
-              <div class="orow" class:added={xi >= 0}>
-                {#if xi >= 0}
-                  <input
-                    class="input sm mono"
-                    class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
-                    value={c.name}
-                    aria-label="Column name for {c.label}"
-                    onchange={(e) => (extra = extra.map((x, j) => (j === xi ? { ...x, name: e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') } : x)))}
-                  />
-                  <span class="ol-l">{c.label}<span class="badge">added</span></span>
-                  <span class="ol-x">
-                    <span class="mono ol-t" title={c.terms.map((t) => t.v).join(' + ')}>{c.terms.length} line{c.terms.length > 1 ? 's' : ''}</span>
-                    <button class="mini" type="button" aria-label="Edit {c.name}" onclick={() => startAdd(xi)}><Icon name="edit" size={13} /></button>
-                    <button class="mini" type="button" aria-label="Remove {c.name}" onclick={() => (extra = extra.filter((_, j) => j !== xi))}><Icon name="trash" size={13} /></button>
-                  </span>
-                {:else}
-                <input
-                  class="input sm mono"
-                  class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
-                  value={c.name}
-                  aria-label="Column name for {c.label}"
-                  onchange={(e) => {
-                    const v = e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
-                    names = v && v !== gen ? { ...names, [gen]: v } : Object.fromEntries(Object.entries(names).filter(([key]) => key !== gen))
-                  }}
-                />
-                <span class="ol-l">{c.label}</span>
-                <span class="mono ol-t" title={c.terms.map((t) => t.v).join(' + ')}>{c.terms.length} line{c.terms.length > 1 ? 's' : ''}</span>
+                {#if r.mode === 'breaks'}
+                  <label class="brk">
+                    <span>Breakpoints</span>
+                    <input
+                      class="input sm mono"
+                      value={(r.breaks ?? []).join(', ')}
+                      placeholder="e.g. 5, 18, 65"
+                      aria-label="Breakpoints for {d.title}"
+                      onchange={(e) => setBreaks(i, e.currentTarget.value)}
+                    />
+                  </label>
+                  {#if mis.length}<div class="alert warn"><Icon name="alert" />Break {mis.join(', ')} falls inside a Census category; that category stays in the lower group.</div>{/if}
+                {:else if r.mode === 'pick'}
+                  <div class="vals">
+                    {#each d.values as v}
+                      <label class="val pickv" class:off={!(r.pick ?? []).includes(v)}><input class="check" type="checkbox" checked={(r.pick ?? []).includes(v)} onchange={() => togglePick(i, v)} />{v || '(none)'}</label>
+                    {/each}
+                  </div>
                 {/if}
               </div>
             {/each}
-          </div>
-          {#if adding}
-            <div class="adder">
-              <div class="adh">
-                <label class="fld">Column name<input class="input sm mono" bind:value={adding.name} /></label>
-                <label class="fld grow">Label<input class="input sm" bind:value={adding.label} placeholder="e.g. Under $25,000" /></label>
-              </div>
-              <label class="search sm">
-                <Icon name="search" size={14} />
-                <input placeholder="Filter lines" bind:value={adding.q} aria-label="Filter table lines" />
-                <span class="mono meta">{adding.lines.length} picked</span>
-              </label>
-              <div class="lines scroll">
-                {#each leafOptions as l (l.v)}
-                  <label class="line"><input class="check" type="checkbox" checked={adding.lines.includes(l.v)} onchange={() => toggleLine(l.v)} /><span>{leafLabel(l.path)}</span><span class="mono">{l.v}</span></label>
-                {/each}
-              </div>
-              <div class="ada">
-                <button class="btn sm ghost" type="button" onclick={() => (adding = null)}>Cancel</button>
-                <button class="btn sm primary" type="button" disabled={!adding.lines.length || !adding.name.trim()} onclick={saveAdd}>{adding.index == null ? 'Add column' : 'Save column'}</button>
-              </div>
-            </div>
-          {/if}
-          <div class="ofoot">
-            {#if extra.length}
-              <span class="warn"><Icon name="info" size={15} /></span><span>Added columns reuse lines from the others, so the parts-add-up check is off for this variable.</span>
-            {:else if complete && !total}
-              <span class="ok"><Icon name="check" size={15} /></span><span>Every line is used once. Columns add up to <span class="mono">{table.total}</span>, and the run checks it per zone.</span>
-            {:else if !complete}
-              <span class="warn"><Icon name="info" size={15} /></span><span>{usedLeaves.size} of {table.leaves.length} lines used: some values are left out, so columns are a subset of the total.</span>
-            {:else}
-              <span class="ok"><Icon name="check" size={15} /></span><span>Every line is used once, plus the table total.</span>
-            {/if}
-          </div>
-          {#if dupNames.length}<div class="alert bad"><Icon name="alert" />Repeated names: {[...new Set(dupNames)].join(', ')}</div>{/if}
-          {#if clash.length}<div class="alert warn"><Icon name="alert" />Already used by another selected variable: {clash.join(', ')}</div>{/if}
-        </section>
+            <ul class="lines-list scroll" aria-label="Table lines by output column">
+              {#each units as u, n (u.key)}
+                {@const first = u.col >= 0 && (n === 0 || units[n - 1].col !== u.col)}
+                {@const firstOut = u.col < 0 && (n === 0 || units[n - 1].col >= 0)}
+                {#if firstOut}<li class="outh">Not counted</li>{/if}
+                <li
+                  class="unit"
+                  class:sep={first && n > 0}
+                  class:out={u.col < 0}
+                  class:picked={moving === u.value && dragDim >= 0}
+                  draggable={dragDim >= 0}
+                  ondragstart={(e) => { e.dataTransfer?.setData('text/x-zds-value', `v:${u.value}`); moving = null }}
+                  ondragover={(e) => { if (dragDim >= 0) { e.preventDefault(); dropTarget = `u:${u.col}` } }}
+                  ondrop={(e) => onDrop(e, u.col >= 0 ? firstValueOf(u.col) : null)}
+                >
+                  {#if dragDim >= 0}
+                    <button class="grip" type="button" aria-label="Move {u.label}" aria-pressed={moving === u.value} onclick={() => (moving = moving === u.value ? null : u.value)}><Icon name="grip" size={12} /></button>
+                  {:else}<span class="grip"></span>{/if}
+                  <i class="sw" style:background={colorOf(u.col)}></i>
+                  <span class="ul">{u.label}</span>
+                  <span class="mono uc" title={u.lines.join(' + ')}>{linesText(u.lines)}</span>
+                  <span class="mono un">{first ? (baseCols[u.col]?.name ?? '') : ''}</span>
+                </li>
+              {/each}
+            </ul>
+            <p class="dfoot">Each dimension can be combined, kept, binned or hand-grouped.{#if dragDim >= 0} Drag any line to move it between columns.{/if}</p>
+          </section>
 
-        <section class="out card prev">
-          <div class="oh">
-            <h2>Preview · {preview?.zones.length || 3} zones</h2>
-            <span class="pmeta">{#if previewBusy}<span class="spin"></span>{/if}{preview?.source ?? ''}</span>
-          </div>
-          {#if !app.hasKey}
-            <p class="pnote">Add a Census key on Year & sources to preview real values for your zones.</p>
-          {:else if previewErr}
-            <div class="alert bad"><Icon name="alert" />{previewErr}</div>
-          {:else if preview && preview.zones.length}
-            <div class="tw scroll">
-              <table>
-                <thead><tr><th>{app.idField}</th>{#each columns as c}<th class="num">{c.name}</th>{/each}</tr></thead>
-                <tbody>
-                  {#each preview.zones as z (z.zid)}
-                    <tr><td class="mono">{z.id}</td>{#each columns as _, i}<td class="num">{fmtNum(z.values[i] ?? 0)}</td>{/each}</tr>
+          <section class="outs">
+            <div class="oh"><h2>Output columns · {columns.length}</h2><button class="btn sm outline" type="button" onclick={() => startAdd()}><Icon name="plus" size={13} />Add column</button></div>
+            {#each columns as c, k (k)}
+              {@const gen = generated[k]?.name ?? c.name}
+              {@const xi = k - extraStart}
+              {@const tv = xi < 0 ? firstValueOf(k) : null}
+              <div
+                class="ocard card"
+                class:added={xi >= 0}
+                class:over={dropTarget === `c:${k}`}
+                role="group"
+                aria-label="Column {c.name}"
+                ondragover={(e) => { if (dragDim >= 0 && xi < 0) { e.preventDefault(); dropTarget = `c:${k}` } }}
+                ondragleave={() => dropTarget === `c:${k}` && (dropTarget = null)}
+                ondrop={(e) => xi < 0 && onDrop(e, tv)}
+              >
+                <div class="och">
+                  <i class="sw" style:background={xi < 0 ? colorOf(k) : 'var(--muted2)'}></i>
+                  {#if xi >= 0}
+                    <input
+                      class="input sm mono"
+                      class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
+                      value={c.name}
+                      aria-label="Column name for {c.label}"
+                      onchange={(e) => (extra = extra.map((x, j) => (j === xi ? { ...x, name: e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') } : x)))}
+                    />
+                    <button class="mini" type="button" aria-label="Edit {c.name}" onclick={() => startAdd(xi)}><Icon name="edit" size={13} /></button>
+                    <button class="mini" type="button" aria-label="Remove {c.name}" onclick={() => (extra = extra.filter((_, j) => j !== xi))}><Icon name="x" size={14} /></button>
+                  {:else}
+                    <input
+                      class="input sm mono"
+                      class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
+                      value={c.name}
+                      aria-label="Column name for {c.label}"
+                      onchange={(e) => {
+                        const v = e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+                        names = v && v !== gen ? { ...names, [gen]: v } : Object.fromEntries(Object.entries(names).filter(([key]) => key !== gen))
+                      }}
+                    />
+                    {#if dragDim >= 0}<button class="mini" type="button" aria-label="Leave {c.name} out" title="Leave these lines out" onclick={() => dropColumn(k)}><Icon name="x" size={14} /></button>{/if}
+                  {/if}
+                </div>
+                <div class="ocb">
+                  <span class="ocl">{c.label}{#if xi >= 0}<span class="badge">added</span>{/if}</span>
+                  <span class="mono ocf" title={c.terms.map((t) => t.v).join(' + ')}>{formula(c.terms.map((t) => t.v))}</span>
+                </div>
+                {#if moving != null && xi < 0 && units.find((u) => u.value === moving)?.col !== k}
+                  <button class="btn sm movehere" type="button" onclick={() => moveUnit(moving!, tv)}>Move “{moving || '(none)'}” here</button>
+                {/if}
+              </div>
+            {/each}
+            {#if dragDim >= 0}
+              <div class="dropz" class:over={dropTarget === 'new'} role="group" aria-label="New column"
+                ondragover={(e) => { e.preventDefault(); dropTarget = 'new' }} ondragleave={() => dropTarget === 'new' && (dropTarget = null)} ondrop={(e) => onDrop(e, 'new')}>
+                {#if moving != null}
+                  <button class="btn sm ghost" type="button" onclick={() => moveUnit(moving!, 'new')}>Move “{moving || '(none)'}” to a new column</button>
+                  <button class="btn sm ghost" type="button" onclick={() => moveUnit(moving!, null)}>Leave it out</button>
+                {:else}Drop a line here for a new column{/if}
+              </div>
+            {/if}
+            {#if adding}
+              <div class="adder card">
+                <div class="adh">
+                  <label class="fld">Column name<input class="input sm mono" bind:value={adding.name} /></label>
+                  <label class="fld grow">Label<input class="input sm" bind:value={adding.label} placeholder="e.g. Under $25,000" /></label>
+                </div>
+                <label class="search sm">
+                  <Icon name="search" size={14} />
+                  <input placeholder="Filter lines" bind:value={adding.q} aria-label="Filter table lines" />
+                  <span class="mono meta">{adding.lines.length} picked</span>
+                </label>
+                <div class="lines scroll">
+                  {#each leafOptions as l (l.v)}
+                    <label class="line"><input class="check" type="checkbox" checked={adding.lines.includes(l.v)} onchange={() => toggleLine(l.v)} /><span>{leafLabel(l.path)}</span><span class="mono">{l.v}</span></label>
                   {/each}
-                </tbody>
-              </table>
-            </div>
-            <p class="pnote">The three most populous zones, allocated the way the run will do it. Only their counties are fetched.</p>
-          {:else}
-            <p class="pnote">{previewBusy ? 'Fetching the table for these zones…' : 'Waiting for the zones’ blocks…'}</p>
-          {/if}
-        </section>
+                </div>
+                <div class="ada">
+                  <button class="btn sm ghost" type="button" onclick={() => (adding = null)}>Cancel</button>
+                  <button class="btn sm primary" type="button" disabled={!adding.lines.length || !adding.name.trim()} onclick={saveAdd}>{adding.index == null ? 'Add column' : 'Save column'}</button>
+                </div>
+              </div>
+            {/if}
+            {#if extra.length}
+              <div class="status warn"><Icon name="info" size={15} /><span>Added columns reuse lines from the others, so the parts-add-up check is off for this variable.</span></div>
+            {:else if complete && !total}
+              <div class="status ok"><Icon name="check" size={15} /><span>Every line is used once. Columns add up to <span class="mono">{table.total?.replace(/[EN]$/, '')}</span>.</span></div>
+            {:else if !complete}
+              <div class="status warn"><Icon name="info" size={15} /><span>{usedLeaves.size} of {table.leaves.length} lines used: some values are left out, so the columns are a subset of the total.</span></div>
+            {:else}
+              <div class="status ok"><Icon name="check" size={15} /><span>Every line is used once, plus the table total.</span></div>
+            {/if}
+            {#if dupNames.length}<div class="alert bad"><Icon name="alert" />Repeated names: {[...new Set(dupNames)].join(', ')}</div>{/if}
+            {#if clash.length}<div class="alert warn"><Icon name="alert" />Already used by another selected variable: {clash.join(', ')}</div>{/if}
+          </section>
+        </div>
       {:else if !loading && !err}
         <div class="placeholder card">
           <Icon name="sliders" size={22} />
@@ -550,18 +569,39 @@
       {:else}
         <div class="fld">Allocation<small>Decennial tables are read at block level, so they are counted exactly; no split needed.</small></div>
       {/if}
-      <div class="tog">
-        <button type="button" class="switch" role="switch" aria-checked={total} aria-label="Also write the table total" onclick={() => (total = !total)}><span></span></button>
-        <span>Also write the table total<small class="mono">{prefix || 'PREFIX'}_TOT</small></span>
-      </div>
       <div class="fld">
-        Write
+        <h3 class="eyebrow">Write</h3>
         <div class="writes">
           <label><input class="check" type="checkbox" checked disabled />Counts</label>
           <label><input class="check" type="checkbox" bind:checked={shares} />Shares of the table total<small class="mono">_SH</small></label>
           <label class:dis={dataset !== 'acs5'}><input class="check" type="checkbox" bind:checked={moe} disabled={dataset !== 'acs5'} />Margins of error<small class="mono">_M · ACS only</small></label>
+          <label><input class="check" type="checkbox" bind:checked={total} />The table total<small class="mono">{prefix || 'PREFIX'}_TOT</small></label>
         </div>
       </div>
+      {#if table}
+        <section class="prev">
+          <h3 class="eyebrow">Preview · {preview?.zones.length || 3} zones{#if previewBusy}<span class="spin"></span>{/if}</h3>
+          {#if !app.hasKey}
+            <p class="pnote">Add a Census key on Year & sources to preview real values for your zones.</p>
+          {:else if previewErr}
+            <div class="alert bad"><Icon name="alert" />{previewErr}</div>
+          {:else if preview && preview.zones.length}
+            <div class="tw scroll">
+              <table>
+                <thead><tr><th>{app.idField}</th>{#each columns as c}<th class="num" title={c.name}>{shortName(c.name)}</th>{/each}</tr></thead>
+                <tbody>
+                  {#each preview.zones as z (z.zid)}
+                    <tr><td class="mono">{z.id}</td>{#each columns as _, i}<td class="num">{fmtNum(z.values[i] ?? 0)}</td>{/each}</tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+            <p class="pnote">{preview.source}. The three most populous zones, computed the way the run will; only their counties are fetched.</p>
+          {:else}
+            <p class="pnote">{previewBusy ? 'Fetching the table for these zones…' : 'Waiting for the zones’ blocks…'}</p>
+          {/if}
+        </section>
+      {/if}
       <p class="fine">Saved variables live in this browser and travel inside recipe.json, so a colleague who opens your recipe gets them too.</p>
     </div>
     <div class="footer">
@@ -572,93 +612,14 @@
 </div>
 
 <style>
-  .mboard {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: flex-start;
-  }
-  .mcol {
-    flex: 1 1 200px;
-    max-width: 320px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--line2);
-    border-radius: 10px;
-    transition: border-color 0.1s, background 0.1s;
-  }
-  .mcol[data-bin='1'] {
-    background: var(--accent-soft);
-  }
-  .mcol.out {
-    border-style: dashed;
-    opacity: 0.85;
-  }
-  .mcol.over {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
-  }
-  .mlo {
-    flex: 1;
-    font-size: 12.5px;
-    color: var(--muted2);
-    padding-left: 4px;
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    min-height: 26px;
-  }
-  .chip {
-    padding: 4px 9px;
-    border: 1px solid var(--line3);
-    border-radius: 7px;
-    background: var(--card);
-    color: var(--text);
-    font-size: 12px;
-    cursor: grab;
-  }
-  .chip[aria-pressed='true'] {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .empty-col {
-    font-size: 11.5px;
-    color: var(--faint);
-    padding: 4px;
-  }
   .movehere {
     border-style: dashed;
-  }
-  .addg {
-    align-self: center;
-  }
-  .orow.added {
-    grid-template-columns: 180px minmax(0, 1fr) auto;
-  }
-  .ol-x {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .ol-x .ol-t {
-    margin-right: 6px;
-  }
-  .orow.added .ol-l {
-    display: flex;
-    gap: 6px;
-    align-items: center;
   }
   .adder {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 12px 16px;
-    border-top: 1px solid var(--line);
-    background: var(--bg);
+    padding: 12px 14px;
   }
   .adh {
     display: flex;
@@ -700,7 +661,7 @@
   }
   .prev th,
   .prev td {
-    padding: 7px 12px;
+    padding: 7px 10px;
     border-bottom: 1px solid var(--line);
     text-align: left;
     white-space: nowrap;
@@ -715,30 +676,11 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  .pmeta {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    font-size: 12px;
-    color: var(--faint);
-  }
   .pnote {
     margin: 0;
-    padding: 10px 16px 14px;
-    font-size: 12.5px;
+    font-size: 12px;
+    line-height: 1.5;
     color: var(--muted2);
-  }
-  .mgh {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .mgh .input {
-    width: 150px;
-  }
-  .mgh .n {
-    font-size: 11px;
-    color: var(--faint);
   }
   .writes {
     display: flex;
@@ -920,20 +862,15 @@
   .dims {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-  }
-  .sh {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    font-size: 12.5px;
-    color: var(--faint);
+    min-width: 0;
+    overflow: hidden;
   }
   .dim {
-    padding: 14px 16px;
+    padding: 12px 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    border-bottom: 1px solid var(--line);
   }
   .dh {
     display: flex;
@@ -954,11 +891,6 @@
     font-size: 12px;
     color: var(--faint);
   }
-  .hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--faint);
-  }
   .vals {
     display: flex;
     flex-wrap: wrap;
@@ -976,20 +908,6 @@
     background: var(--raised);
     color: var(--text2);
     font-size: 12px;
-  }
-  button.val:disabled {
-    opacity: 1;
-    cursor: default;
-  }
-  .val[data-bin='1'] {
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--line2));
-  }
-  .val.brk {
-    border-left: 3px solid var(--accent);
-  }
-  .val.dim-off {
-    opacity: 0.55;
   }
   .pickv {
     cursor: pointer;
@@ -1013,44 +931,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--line);
-  }
-  .ol {
-    max-height: 420px;
-  }
-  .orow {
-    display: grid;
-    grid-template-columns: 180px minmax(0, 1fr) 70px;
-    gap: 12px;
-    align-items: center;
-    padding: 6px 16px;
-    border-bottom: 1px solid var(--line);
-    font-size: 13px;
-  }
-  .orow .input.bad {
-    border-color: var(--bad);
-  }
-  .ol-l {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ol-t {
-    font-size: 11.5px;
-    color: var(--faint);
-    text-align: right;
-  }
-  .ofoot {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    padding: 12px 16px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .out .alert {
-    margin: 0 16px 12px;
+    min-height: 32px;
   }
   .ok {
     color: var(--ok);
@@ -1082,8 +963,8 @@
     }
   }
   aside {
-    flex: 1 1 320px;
-    max-width: 380px;
+    flex: 1 1 360px;
+    max-width: 360px;
     display: flex;
     flex-direction: column;
     border-left: 1px solid var(--line);
@@ -1110,26 +991,234 @@
     color: var(--faint);
     line-height: 1.45;
   }
-  .tog {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    font-size: 13px;
-  }
-  .tog > span {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .tog small {
-    font-size: 11.5px;
-    color: var(--faint);
-  }
   .footer {
     display: flex;
     justify-content: space-between;
     gap: 10px;
     padding: 14px 22px;
     border-top: 1px solid var(--line);
+  }
+  .cols2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1180px) {
+    .cols2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .dsh {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dsh .mono {
+    font-size: 11.5px;
+    color: var(--muted2);
+  }
+  .brk {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .brk .input {
+    flex: 1;
+  }
+  .lines-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 560px;
+  }
+  .outh {
+    padding: 12px 16px 4px 42px;
+    border-top: 1px dashed var(--line3);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .unit {
+    display: grid;
+    grid-template-columns: 18px 8px minmax(0, 1fr) auto 84px;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 16px;
+    font-size: 13px;
+  }
+  .unit[draggable='true'] {
+    cursor: grab;
+  }
+  .unit.sep {
+    border-top: 1px dashed var(--line3);
+    margin-top: 2px;
+    padding-top: 8px;
+  }
+  .unit.out .ul {
+    color: var(--faint);
+  }
+  .unit.picked {
+    background: var(--accent-soft);
+  }
+  .grip {
+    width: 18px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--faint);
+    cursor: grab;
+  }
+  .grip[aria-pressed='true'] {
+    color: var(--accent);
+  }
+  .sw {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+  .ul {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .uc {
+    font-size: 11px;
+    color: var(--muted2);
+    white-space: nowrap;
+  }
+  .un {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dfoot {
+    margin: 0;
+    padding: 10px 16px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted2);
+  }
+  .outs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ocard {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    transition: border-color 0.1s;
+  }
+  .ocard.over {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .och {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .och .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .ocb {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .ocl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ocf {
+    font-size: 11.5px;
+    color: var(--muted2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dropz {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px;
+    border: 1px dashed var(--line3);
+    border-radius: 12px;
+    font-size: 12.5px;
+    color: var(--faint);
+  }
+  .dropz.over {
+    border-color: var(--accent);
+    color: var(--link);
+  }
+  .status {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .status.ok {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+  }
+  .status.warn {
+    background: var(--raised);
+    color: var(--muted);
+  }
+  .status :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .btn.outline {
+    border: 1px solid var(--line3);
+    background: transparent;
+    color: var(--muted);
+  }
+  .prev {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .prev h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .prev .tw {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .prev tr:last-child td {
+    border-bottom: 0;
   }
 </style>

@@ -10,9 +10,9 @@
       case 'zones':
         return app.zones ? `${fmtNum(app.zones.count)} zones · ${app.zones.crs.code ?? 'custom CRS'}` : ''
       case 'sources':
-        return app.zones ? `${app.year} · ${app.keyState === 'ok' ? 'key verified' : app.hasKey ? 'key set' : 'no key'}` : ''
+        return app.hasKey ? `ACS ${app.year - 4}–${String(app.year).slice(2)} · Dec 2020` : `${app.year} · no key`
       case 'variables':
-        return app.zones ? `${app.columnCount} columns` : ''
+        return `${app.selected.length} selected`
       case 'review':
         if (app.running) return 'Computing…'
         if (!app.result) return ''
@@ -30,7 +30,7 @@
     {#each STEPS as s, i}
       {@const isCur = current === s.id}
       {@const done = !isCur && app.stepDone(s.id)}
-      {@const d = detail(s.id)}
+      {@const d = done ? detail(s.id) : ''}
       <li>
         <button type="button" aria-current={isCur ? 'step' : undefined} class:cur={isCur} disabled={!app.canGo(s.id)} onclick={() => app.go(s.id)}>
           {#if done}
@@ -40,17 +40,17 @@
           {/if}
           <span class="txt">
             <span class="t">{s.title}</span>
-            <span class="s" class:mono={!!d}>{d || s.sub}</span>
+            <span class="s mono">{d || s.sub}</span>
           </span>
         </button>
       </li>
     {/each}
   </ol>
   <div class="grow"></div>
-  <MemoryMeter />
   <div class="local">
     <div class="h"><Icon name="lock" size={14} />Runs in your browser</div>
-    <p>Zones never leave this device. Census, TIGERweb and NCES data are fetched live and joined here with DuckDB.</p>
+    <p>Zones never leave this device. Census, TIGERweb and NCES data are fetched live and joined here.</p>
+    <MemoryMeter />
   </div>
 </aside>
 
@@ -93,7 +93,8 @@
     background: var(--active);
   }
   li button:disabled {
-    opacity: 0.55;
+    opacity: 0.85;
+    cursor: default;
   }
   .badge-n {
     width: 24px;
@@ -129,11 +130,9 @@
     color: var(--text);
   }
   .s {
-    font-size: 12px;
-    color: var(--faint);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted2);
   }
   .grow {
     flex: 1;

@@ -85,8 +85,8 @@
 {#if app.engine === 'ready' || page != null}
   <div class="mem">
     <button class="mh" type="button" aria-expanded={open} onclick={() => (open = !open)} title="Show what this counts">
-      <span>{tab != null ? 'Tab memory' : 'Memory'}</span>
-      <span class="mono">{tab == null && page == null ? '' : '≈ '}{fmt(total)}</span>
+      <span class="mono">{tab != null ? 'Tab memory' : 'Memory'}</span>
+      <span class="mono">{tab == null && page == null ? '' : '≈ '}{fmt(total)}{cap ? ` / ${fmt(cap)}` : ''}</span>
     </button>
     <div class="bar" role="img" aria-label="Engine {fmt(engine)}{page != null ? `, page ${fmt(page)}` : ''}{other != null ? `, other ${fmt(other)}` : ''}">
       <span class="eng" class:hi={engineHi} style:width="{pctOf(engine)}%"></span>
@@ -125,8 +125,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 10px;
-    font-size: 11.5px;
+    margin-top: 4px;
+    font-size: 11px;
     color: var(--muted2);
   }
   .mh {

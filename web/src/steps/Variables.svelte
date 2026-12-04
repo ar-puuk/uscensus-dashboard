@@ -5,36 +5,67 @@
   import type { VariableDef, Weight } from '../lib/types'
 
   let q = $state('')
-  const DATASET: Record<VariableDef['dataset'], string> = { acs5: 'ACS 5-yr', dec2020: 'Dec 2020', tiger: 'TIGERweb', nces: 'NCES' }
-  const WEIGHTS: { id: Weight; label: string }[] = [
-    { id: 'households', label: 'Households' },
-    { id: 'population', label: 'Population' },
-    { id: 'housing', label: 'Housing units' },
-    { id: 'area', label: 'Land area' },
-  ]
+  const DATASET: Record<VariableDef['dataset'], string> = { acs5: 'ACS', dec2020: 'DEC', tiger: 'TIGER', nces: 'NCES' }
+  const WEIGHT_TEXT: Record<Weight, string> = { households: 'households', population: 'population', housing: 'housing units', area: 'land area' }
+  /** Group colours, as on the design board. */
+  const GROUP_COLOR: Record<string, string> = {
+    'My variables': '#FFB37A',
+    'Population & housing': '#A9C7E8',
+    'Household segments': '#6AA9E0',
+    Employment: '#FF9A4D',
+    'Business & commute': '#E8B07A',
+    Education: '#5BD49B',
+    Equity: '#C4A3E0',
+  }
+  const colorOf = (g: string) => GROUP_COLOR[g] ?? 'var(--muted2)'
 
   const match = (d: VariableDef) => {
     const s = q.trim().toLowerCase()
     if (!s) return true
     return [d.label, d.table, d.group, ...d.columns.map((c) => c.name + ' ' + c.label)].join(' ').toLowerCase().includes(s)
   }
+  const groupOf = (d: VariableDef) => (d.custom ? 'My variables' : d.group)
   const groups = $derived.by(() => {
     const out = new Map<string, VariableDef[]>()
     for (const d of app.allDefs) {
       if (!match(d)) continue
-      const g = d.custom ? 'My variables' : d.group
-      out.set(g, [...(out.get(g) ?? []), d])
+      out.set(groupOf(d), [...(out.get(groupOf(d)) ?? []), d])
     }
     return [...out]
   })
+  const colsOf = (d: VariableDef) => d.columns.length + app.extraColumns(d).length
+  /** Columns selected / available per group, for the selection bars and group headers. */
+  const tally = $derived.by(() => {
+    const m = new Map<string, { on: number; all: number }>()
+    for (const d of app.allDefs) {
+      const t = m.get(groupOf(d)) ?? { on: 0, all: 0 }
+      t.all += colsOf(d)
+      if (app.selected.includes(d.id)) t.on += colsOf(d)
+      m.set(groupOf(d), t)
+    }
+    return m
+  })
+  const groupOrder = $derived([...new Set(app.allDefs.map(groupOf))].sort((a, b) => (a === 'My variables' ? -1 : b === 'My variables' ? 1 : 0)))
   const chosenDefs = $derived(app.selected.map((id) => app.allDefs.find((d) => d.id === id)).filter((d): d is VariableDef => !!d))
   const allNames = $derived(app.chosen.flatMap((d) => [...d.columns.map((c) => c.name), ...app.extraColumns(d)]))
   const longNames = $derived(allNames.filter((n) => n.length > 10))
   const preview = $derived(allNames.slice(0, 3).join(' · ') + (allNames.length > 3 ? ' …' : ''))
   const groupings = $derived(chosenDefs.filter((d) => d.recipe && d.columns.length > 1))
-  const summary = (d: VariableDef) => d.columns.map((c) => c.label.replace(/^(Income|Households?) /, '').replace(/ or more/, '+')).join(' · ')
+  /** Short chip text for a grouping's columns: "under $15,000" → "< $15k". */
+  const chip = (label: string) =>
+    label
+      .replace(/^(Income|Households?|Household income) /i, '')
+      .replace(/\$(\d{1,3}),999/g, (_, n) => `$${Number(n) + 1}k`)
+      .replace(/\$(\d{1,3}),000/g, '$$$1k')
+      .replace(/\$(\d+)k to \$(\d+)k/g, '$$$1–$2k')
+      .replace(/\$(\d{1,3}),(\d{3}),000/g, '$$$1.$2M')
+      .replace(/^(under|less than) /i, '< ')
+      .replace(/ to /g, '–')
+      .replace(/ or more$/i, ' +')
   const presetActive = (ids: string[]) => ids.length === app.selected.filter((s) => !app.mine.some((m) => m.id === s)).length && ids.every((i) => app.selected.includes(i))
   const weightOf = (d: VariableDef) => app.weights[d.id] ?? d.weight
+  const weightText = (d: VariableDef) => (d.dataset === 'acs5' ? WEIGHT_TEXT[weightOf(d)] : d.dataset === 'nces' ? 'school point' : 'block exact')
+  const hasProblems = $derived(app.duplicateColumns.length > 0 || (longNames.length > 0 && !app.naming.shpSafe) || app.blocked.length > 0)
   const canEdit = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec2020'
 </script>
 
@@ -52,15 +83,15 @@
         <div class="tools">
           <label class="search">
             <Icon name="search" size={15} />
-            <input type="search" placeholder="Search variables, tables or fields" bind:value={q} />
+            <input type="search" placeholder="Search by name, field or table, e.g. B19001" aria-label="Search variables" bind:value={q} />
           </label>
           <div class="presets">
             {#each Object.entries(PRESETS) as [name, ids]}
               <button type="button" class:on={presetActive(ids)} onclick={() => app.applyPreset(name)}>{name}</button>
             {/each}
           </div>
-          <button class="btn primary sm" type="button" onclick={() => app.openBuilder(null)}><Icon name="plus" size={14} />Custom variable</button>
         </div>
+        <button class="btn primary sm custom" type="button" onclick={() => app.openBuilder(null)}><Icon name="plus" size={14} />Custom variable</button>
       </div>
 
       {#if !app.hasKey}
@@ -72,10 +103,11 @@
 
       <div class="card table">
         <div class="th">
-          <span></span><span>Variable · fields</span><span>Source table</span><span>Split by</span><span class="r">Cols</span><span></span>
+          <span></span><span>Variable · field</span><span>Source table</span><span>Allocation weight</span><span class="r">Cols</span><span></span>
         </div>
         {#each groups as [g, defs]}
-          <div class="gh">{g}<span class="mono">{defs.filter((d) => app.selected.includes(d.id)).length}/{defs.length}</span></div>
+          {@const t = tally.get(g)}
+          <div class="gh"><i style:background={colorOf(g)}></i><span class="gn">{g}</span><span class="mono">{t?.on ?? 0} / {t?.all ?? 0}</span></div>
           {#each defs as d (d.id)}
             {@const on = app.selected.includes(d.id)}
             {@const locked = needsKey(d) && !app.hasKey}
@@ -85,25 +117,17 @@
               <span><input class="check" type="checkbox" checked={on} onchange={() => app.toggle(d.id)} aria-label="Use {d.label}" /></span>
               <span class="v">
                 <span class="vl">
-                  {d.label}{#if locked}<span class="badge warn"><Icon name="lock" size={11} />key</span>{/if}{#if off}<span class="badge">source off</span>{/if}
-                  {#if d.derived?.length}<span class="badge accent">index</span>{/if}
+                  {d.label}{#if locked}<span class="lockic" title="Needs a Census key"><Icon name="lock" size={12} /></span>{/if}{#if off}<span class="tag">source off</span>{/if}
+                  {#if d.custom}<span class="tag">yours</span>{:else if d.derived?.length}<span class="tag">not additive</span>{/if}
                 </span>
-                <span class="mono cols">{d.columns.map((c) => c.name).join(' · ')}{#if extra.length}<span class="ex">&nbsp;+ {extra.join(' · ')}</span>{/if}</span>
+                <span class="mono cols">{d.columns.map((c) => c.name).join(', ')}{#if extra.length}<span class="ex">&nbsp;+ {extra.join(' · ')}</span>{/if}</span>
               </span>
-              <span class="src"><span class="badge">{DATASET[d.dataset]}</span><span class="mono">{d.table}</span></span>
-              <span>
-                {#if d.dataset === 'acs5'}
-                  <select class="select sm" value={weightOf(d)} onchange={(e) => (app.weights = { ...app.weights, [d.id]: e.currentTarget.value as Weight })} aria-label="Weight for {d.label}">
-                    {#each WEIGHTS as w}<option value={w.id}>{w.label}</option>{/each}
-                  </select>
-                {:else}
-                  <span class="exact">{d.dataset === 'nces' ? 'School points' : 'Exact (blocks)'}</span>
-                {/if}
-              </span>
+              <span class="src mono" title="{DATASET[d.dataset]} {d.table}">{DATASET[d.dataset]} {d.table}</span>
+              <span class="wt">{weightText(d)}</span>
               <span class="r mono">{d.columns.length + extra.length}</span>
               <span class="act">
-                {#if canEdit(d)}<button class="mini" type="button" title="Open in builder" onclick={() => app.openBuilder(d)}><Icon name="edit" size={14} /></button>{/if}
-                {#if d.custom}<button class="mini" type="button" title="Delete" onclick={() => app.removeCustom(d.id)}><Icon name="trash" size={14} /></button>{/if}
+                {#if canEdit(d)}<button class="mini" type="button" title="Edit in the builder: lines, grouping, weight" aria-label="Edit {d.label}" onclick={() => app.openBuilder(d)}><Icon name="sliders" size={14} /></button>
+                {:else if d.custom}<button class="mini" type="button" title="Delete" aria-label="Delete {d.label}" onclick={() => app.removeCustom(d.id)}><Icon name="trash" size={14} /></button>{/if}
               </span>
             </div>
           {/each}
@@ -116,19 +140,19 @@
 
   <aside>
     <div class="body scroll">
-      <div class="sec">
+      <div class="selh">
         <h2>Selection</h2>
-        <p class="lead"><b class="num">{app.columnCount}</b> columns from {app.chosen.length} variables</p>
+        <span class="mono"><b>{app.columnCount}</b> columns</span>
       </div>
-      <ul class="basket">
-        {#each chosenDefs as d (d.id)}
-          {@const locked = needsKey(d) && !app.hasKey}
-          <li class:locked>
-            <span class="bl">{d.label}<small class="mono">{locked ? (d.id === 'pop' || d.id === 'du' ? 'from 2020 block counts' : 'skipped: needs key') : d.columns.map((c) => c.name).join(', ')}</small></span>
-            <button class="mini" type="button" aria-label="Remove {d.label}" onclick={() => app.toggle(d.id, false)}><Icon name="x" size={13} /></button>
-          </li>
-        {:else}
-          <li class="none">Pick variables from the catalog or a preset.</li>
+      <ul class="bars">
+        {#each groupOrder as g (g)}
+          {@const t = tally.get(g)}
+          {#if t && t.all}
+            <li>
+              <span class="bt"><span>{g}</span><span class="mono">{t.on}</span></span>
+              <span class="bar"><span style:width="{(100 * t.on) / t.all}%" style:background={colorOf(g)}></span></span>
+            </li>
+          {/if}
         {/each}
       </ul>
 
@@ -147,8 +171,8 @@
           <ul class="grp">
             {#each groupings as d (d.id)}
               <li>
-                <span class="gl">{d.label}<small>{summary(d)}</small></span>
-                <button class="btn sm ghost" type="button" onclick={() => app.openBuilder(d)}>Edit</button>
+                <span class="gl">{d.label}<span class="chips mono">{#each d.columns as c}<span>{chip(c.label)}</span>{/each}</span></span>
+                <button class="btn sm outline" type="button" onclick={() => app.openBuilder(d)}>Edit</button>
               </li>
             {/each}
           </ul>
@@ -157,42 +181,28 @@
 
       <section>
         <h3 class="eyebrow">Options</h3>
-        <ul class="opts">
-          <li>
-            <span class="ol">Shapefile-safe names<small>10 characters or fewer, upper case, everywhere</small></span>
-            <button type="button" class="switch" role="switch" aria-checked={app.naming.shpSafe} aria-label="Shapefile-safe names" onclick={() => (app.naming.shpSafe = !app.naming.shpSafe)}><span></span></button>
-          </li>
-          <li>
-            <span class="ol">Add margins of error<small>ACS columns only, approximated after apportionment</small></span>
-            <button type="button" class="switch" role="switch" aria-checked={app.options.moe} aria-label="Add margins of error" onclick={() => (app.options.moe = !app.options.moe)}><span></span></button>
-          </li>
-          <li>
-            <span class="ol">Integerize counts<small>Bucket rounding that keeps the regional totals</small></span>
-            <button type="button" class="switch" role="switch" aria-checked={app.options.integerize} aria-label="Integerize counts" onclick={() => (app.options.integerize = !app.options.integerize)}><span></span></button>
-          </li>
-          <li>
-            <span class="ol">Scale to {app.year} with Population Estimates<small>{app.year > 2020 ? '2020 block counts × county growth; needs a key' : 'Not needed for 2020 and earlier'}</small></span>
-            <button type="button" class="switch" role="switch" aria-checked={app.options.pep} aria-label="Scale with Population Estimates" disabled={app.year <= 2020} onclick={() => (app.options.pep = !app.options.pep)}><span></span></button>
-          </li>
-        </ul>
+        <div class="opts">
+          <label><input class="check" type="checkbox" bind:checked={app.naming.shpSafe} /><span class="ol">Keep names Shapefile-safe<small>10 characters or fewer, upper case</small></span></label>
+          <label><input class="check" type="checkbox" bind:checked={app.options.moe} /><span class="ol">Add margins of error<small>ACS columns only, approximated after apportionment</small></span></label>
+          <label><input class="check" type="checkbox" bind:checked={app.options.integerize} /><span class="ol">Integerize counts<small>Bucket rounding that keeps county totals</small></span></label>
+          <label class:dis={app.year <= 2020}><input class="check" type="checkbox" bind:checked={app.options.pep} disabled={app.year <= 2020} /><span class="ol">Scale to {app.year} with Population Estimates<small>{app.year > 2020 ? '2020 block counts × county growth; needs a key' : 'Not needed for 2020 and earlier'}</small></span></label>
+        </div>
       </section>
 
+      {#if hasProblems}
       <section>
         <h3 class="eyebrow">Checks</h3>
         {#if app.duplicateColumns.length}
           <div class="alert bad"><Icon name="alert" />Two variables write the same column: {app.duplicateColumns.join(', ')}. Rename one in the builder or drop it.</div>
-        {:else}
-          <div class="ck"><span class="ok"><Icon name="check" size={15} /></span>Column names are unique</div>
         {/if}
-        {#if longNames.length}
+        {#if longNames.length && !app.naming.shpSafe}
           <div class="ck"><span class="warn"><Icon name="alert" size={15} /></span><span>{longNames.length} names are longer than 10 characters and will be shortened in shapefiles only<small class="mono">{longNames.slice(0, 4).join(', ')}{longNames.length > 4 ? '…' : ''}</small><button class="linkbtn" type="button" onclick={() => (app.naming.shpSafe = true)}>Make all names Shapefile-safe</button></span></div>
-        {:else}
-          <div class="ck"><span class="ok"><Icon name="check" size={15} /></span>All names fit shapefiles (10 characters)</div>
         {/if}
         {#if app.blocked.length}
           <div class="ck"><span class="warn"><Icon name="key" size={15} /></span><span>{app.blocked.length} selected variables need a Census key and will be skipped</span></div>
         {/if}
       </section>
+      {/if}
     </div>
     <div class="footer">
       <button class="btn ghost" type="button" onclick={() => app.go('sources')}>Back</button>
@@ -226,29 +236,62 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .grp,
-  .opts {
+  .grp {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--line);
-    border-radius: 10px;
   }
-  .grp li,
-  .opts li {
+  .grp li {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
+    padding: 8px 0;
   }
-  .grp li:last-child,
-  .opts li:last-child {
-    border-bottom: 0;
+  .gl {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 13px;
   }
-  .gl,
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .chips span {
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--raised);
+  }
+  .btn.outline {
+    border: 1px solid var(--line3);
+    background: transparent;
+    color: var(--muted);
+  }
+  .opts {
+    display: flex;
+    flex-direction: column;
+  }
+  .opts label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    cursor: pointer;
+  }
+  .opts label.dis {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .opts .check {
+    margin-top: 2px;
+  }
   .ol {
     flex: 1;
     min-width: 0;
@@ -257,19 +300,82 @@
     gap: 2px;
     font-size: 13px;
   }
-  .gl small,
   .ol small {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--muted2);
   }
-  .gl small {
-    font-family: var(--mono);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .selh {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
   }
-  .switch:disabled {
-    opacity: 0.45;
+  .selh .mono {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .selh b {
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .bars li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bt {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .bt .mono {
+    color: var(--muted2);
+  }
+  .bar {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--line2);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s;
+  }
+  .custom {
+    align-self: flex-start;
+    border-radius: 999px;
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 400;
+    background: var(--accent-soft);
+    color: var(--link);
+    white-space: nowrap;
+  }
+  .lockic {
+    display: inline-flex;
+    color: var(--warn);
+  }
+  .wt {
+    font-size: 12px;
+    color: var(--muted2);
   }
   .ex {
     color: var(--faint);
@@ -381,35 +487,47 @@
   .th,
   .tr {
     display: grid;
-    grid-template-columns: 28px minmax(0, 2.6fr) minmax(0, 1.2fr) 150px 44px 64px;
+    grid-template-columns: 20px minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr) 40px 32px;
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 7px 16px;
   }
   .th {
+    padding-top: 12px;
+    padding-bottom: 12px;
     font-size: 11px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--faint);
-    border-bottom: 1px solid var(--line);
+    background: var(--bg);
   }
   .gh {
     display: flex;
-    justify-content: space-between;
-    padding: 14px 16px 6px;
-    font-size: 11px;
-    letter-spacing: 0.08em;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 8px;
+    border-top: 1px solid var(--line);
+  }
+  .gh i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex: none;
+  }
+  .gh .gn {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
+    color: var(--muted);
+  }
+  .gh .mono {
+    font-size: 11px;
     color: var(--faint);
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
   }
   .tr {
-    border-bottom: 1px solid var(--line);
-    font-size: 13px;
-  }
-  .tr.on {
-    background: color-mix(in srgb, var(--accent) 5%, transparent);
+    font-size: 13.5px;
   }
   .tr.locked .v,
   .tr.locked .src {
@@ -424,8 +542,8 @@
   .vl {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-weight: 500;
+    flex-wrap: wrap;
+    gap: 4px 8px;
   }
   .cols {
     font-size: 11.5px;
@@ -435,20 +553,12 @@
     white-space: nowrap;
   }
   .src {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     min-width: 0;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--muted);
-  }
-  .src .mono {
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .exact {
-    font-size: 12px;
-    color: var(--faint);
+    white-space: nowrap;
   }
   .r {
     text-align: right;
@@ -487,7 +597,7 @@
     text-underline-offset: 3px;
   }
   aside {
-    flex: 1 1 320px;
+    flex: 1 1 400px;
     max-width: 400px;
     display: flex;
     flex-direction: column;
@@ -502,50 +612,6 @@
     gap: 18px;
     padding: 20px 22px;
     min-height: 0;
-  }
-  .lead b {
-    color: var(--text);
-    font-size: 15px;
-  }
-  .basket {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-  }
-  .basket li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 8px 9px 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .basket li:last-child {
-    border-bottom: 0;
-  }
-  .basket li.locked .bl {
-    opacity: 0.6;
-  }
-  .basket li.none {
-    color: var(--faint);
-    font-size: 13px;
-    padding: 14px;
-  }
-  .bl {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 13px;
-    min-width: 0;
-  }
-  .bl small {
-    font-size: 11px;
-    color: var(--faint);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   section {
     display: flex;
@@ -566,9 +632,6 @@
   .ck small {
     font-size: 11px;
     color: var(--faint);
-  }
-  .ok {
-    color: var(--ok);
   }
   .warn {
     color: var(--warn);

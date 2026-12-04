@@ -28,7 +28,7 @@
 <div class="shell">
   <TopBar onmethods={() => (methods = true)} onpalette={() => palette?.show()} />
   <div class="body">
-    {#if app.step !== 'start'}<Rail />{/if}
+    <Rail />
     {#if app.step === 'start'}
       <Start />
     {:else if app.step === 'zones' && app.zones}

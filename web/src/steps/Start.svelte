@@ -257,8 +257,9 @@
     }
   }
   aside {
-    flex: 1 1 340px;
-    max-width: 400px;
+    flex: 1 1 360px;
+    max-width: 360px;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -287,6 +288,7 @@
     line-height: 1.5;
   }
   .srcs {
+    flex: none;
     list-style: none;
     margin: 0;
     padding: 0;

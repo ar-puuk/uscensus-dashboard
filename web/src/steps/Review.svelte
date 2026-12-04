@@ -168,7 +168,20 @@
   const hoverCols = $derived([column, ...valueCols.filter((c) => c !== column)].slice(0, 6))
 
   const r = $derived(app.result)
-  const controlCols = $derived(r ? r.columns : [])
+  /** One control-total row per variable (its columns summed), or every column when asked. */
+  let allCols = $state(false)
+  const controlCols = $derived.by(() => {
+    if (!r) return []
+    if (allCols) return r.columns.map((c) => ({ key: c.name, label: c.label, title: c.name, zones: c.zones, region: c.region }))
+    const used = new Set<string>()
+    const rows = app.chosen.flatMap((d) => {
+      const names = new Set(d.columns.map((c) => c.name))
+      const cs = r.columns.filter((c) => names.has(c.name))
+      cs.forEach((c) => used.add(c.name))
+      return cs.length ? [{ key: d.id, label: d.label, title: cs.map((c) => c.name).join(' + '), zones: cs.reduce((a, c) => a + c.zones, 0), region: cs.reduce((a, c) => a + c.region, 0) }] : []
+    })
+    return [...rows, ...r.columns.filter((c) => !used.has(c.name)).map((c) => ({ key: c.name, label: c.label, title: c.name, zones: c.zones, region: c.region }))]
+  })
   const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : '–')
 
   function sortBy(c: string) {
@@ -352,17 +365,19 @@
         <section>
           <h3 class="eyebrow">Control totals</h3>
           <div class="ct">
-            <div class="cth"><span>Column</span><span>Zones</span><span>Counties</span><span>Share</span></div>
-            {#each controlCols as c}
-              <div class="ctr" title={c.label}>
-                <span class="mono">{c.name}</span>
-                <span class="num">{compactNum(c.zones)}</span>
-                <span class="num dim">{compactNum(c.region)}</span>
-                <span class="num" class:low={c.region > 0 && c.zones / c.region < 0.5}>{pct(c.zones, c.region)}</span>
+            <div class="cth"><span>Variable</span><span>Zones</span><span>Source</span><span>Diff</span></div>
+            {#each controlCols as c (c.key)}
+              {@const d = c.region ? (c.zones - c.region) / c.region : 0}
+              <div class="ctr" title={c.title}>
+                <span class="cl">{c.label}</span>
+                <span class="num">{fmtNum(c.zones)}</span>
+                <span class="num dim">{fmtNum(c.region)}</span>
+                <span class="num diff" class:okd={Math.abs(d) < 0.0005} class:warnd={Math.abs(d) >= 0.0005}>{d >= 0 ? '' : '−'}{Math.abs(d * 100).toFixed(2)}%</span>
               </div>
             {/each}
           </div>
-          <p class="fine">Counties = all blocks and schools in {r.counties.map((c) => c.name).join(', ')}. Share is how much of that falls inside your zones.</p>
+          <button class="linkbtn" type="button" onclick={() => (allCols = !allCols)}>{allCols ? 'One row per variable' : `Show all ${r.columns.length} columns`}</button>
+          <p class="fine">Source = sum of blocks and schools in the {r.counties.length === 1 ? r.counties[0].name : `${r.counties.length} intersected counties`}. Diff is what falls outside your zones.</p>
         </section>
         {#if r.parts.length}
           <section>
@@ -375,7 +390,7 @@
         <section>
           <h3 class="eyebrow">Warnings · {app.warnings.length}</h3>
           {#each app.warnings as w}
-            <div class="ck">
+            <div class="wcard">
               <span class="warn"><Icon name="alert" size={15} /></span>
               <span class="f">{w}
                 {#if /outside every zone/.test(w)}
@@ -820,8 +835,8 @@
     color: var(--faint);
   }
   aside {
-    flex: 1 1 320px;
-    max-width: 400px;
+    flex: 1 1 360px;
+    max-width: 360px;
     display: flex;
     flex-direction: column;
     border-left: 1px solid var(--line);
@@ -856,43 +871,59 @@
     flex-direction: column;
     gap: 10px;
   }
-  .ct {
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    overflow: hidden;
-  }
   .cth,
   .ctr {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) 1fr 1fr 64px;
-    gap: 8px;
-    padding: 7px 12px;
-    font-size: 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto 58px;
+    gap: 10px;
+    padding: 8px 0;
+    font-size: 13px;
   }
   .cth {
-    color: var(--faint);
-    font-size: 11px;
+    color: var(--muted2);
+    font-size: 12px;
     border-bottom: 1px solid var(--line);
   }
   .cth span:not(:first-child),
   .ctr span:not(:first-child) {
     text-align: right;
   }
-  .ctr {
-    border-bottom: 1px solid var(--line);
+  .ctr .num {
+    font-family: var(--mono);
+    font-size: 12.5px;
   }
-  .ctr:last-child {
-    border-bottom: 0;
-  }
-  .ctr .mono {
+  .cl {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff.okd {
+    color: var(--ok);
+  }
+  .diff.warnd {
+    color: var(--warn);
+  }
+  .wcard {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .wcard .f {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .wcard :global(svg) {
+    margin-top: 2px;
   }
   .dim {
     color: var(--muted2);
-  }
-  .low {
-    color: var(--warn);
   }
   .fine {
     margin: 0;
