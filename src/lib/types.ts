@@ -63,6 +63,8 @@ export interface VariableDef {
    * columns, matched by position. The run picks one per target year (see versions.ts).
    */
   versions?: Version[]
+  /** In a census year, read the ACS version instead of the census's (by default the census is used). */
+  acsInCensusYear?: boolean
   custom?: boolean
   note?: string
 }

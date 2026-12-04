@@ -3,7 +3,7 @@
  * each span of ACS releases (tables are added, split and renumbered over time). Every version writes the same output
  * columns, matched by position; the run picks the version for its target year:
  *
- * 1. in a census year, that census's version when there is one;
+ * 1. in a census year, that census's version when there is one (unless the variable asks for ACS there);
  * 2. otherwise the ACS version for the year's release: one whose range covers it, else the all-years one;
  * 3. otherwise the version of the census the run uses (its counts, as of the census);
  * 4. otherwise none, and the variable is skipped that year.
@@ -46,7 +46,7 @@ const covers = (v: Version, acs: number) => v.from != null && v.from <= acs && a
 export function versionFor(d: VariableDef, census: number, year: number, acs: number | null): Version | null {
   const vs = versionsOf(d)
   const dec = vs.find((v) => v.dataset === 'dec' && v.census === census)
-  if (year === census && dec) return dec
+  if (year === census && dec && !d.acsInCensusYear) return dec
   const a = acs ? (vs.find((v) => v.dataset === 'acs5' && covers(v, acs)) ?? vs.find((v) => v.dataset === 'acs5' && v.from == null)) : undefined
   return a ?? dec ?? null
 }

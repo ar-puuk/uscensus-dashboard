@@ -473,7 +473,7 @@ class AppState {
         if (r) at = { state: String(r.geoid).slice(0, 2), county: String(r.geoid).slice(2, 5), tract: String(r.geoid).slice(5, 11) }
       }
     }
-    const sigOf = (d: VariableDef) => JSON.stringify([year, options, at, d.dataset, d.table, d.columns, d.census ?? null, d.byCensus ?? null, d.acsYears ?? null, d.versions ?? null, d.weight])
+    const sigOf = (d: VariableDef) => JSON.stringify([year, options, at, d.dataset, d.table, d.columns, d.census ?? null, d.byCensus ?? null, d.acsYears ?? null, d.versions ?? null, d.acsInCensusYear ?? false, d.weight])
     const next: Record<string, Availability | null> = {}
     for (const d of defs) if (this.#availDone.has(sigOf(d))) next[d.id] = this.#availDone.get(sigOf(d))!
     this.avail = next

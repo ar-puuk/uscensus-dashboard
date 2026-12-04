@@ -38,6 +38,13 @@ describe('versions', () => {
     expect(versionFor(own, 2020, 2020, 2020)?.table).toBe('B08201')
   })
 
+  it('reads ACS in a census year when the variable asks for it', () => {
+    const acsFirst = { ...own, acsInCensusYear: true }
+    expect(versionFor(acsFirst, 2010, 2010, 2010)?.table).toBe('B25044')
+    expect(versionFor(acsFirst, 2010, 2010, null)?.table).toBe('H13')
+    expect(versionFor({ ...hh, acsInCensusYear: true }, 2020, 2020, 2020)?.table).toBe('B25003')
+  })
+
   it('writes every version under the variable’s own names', () => {
     const v = versionFor(own, 2010, 2011, 2011)!
     expect(asVersion(own, v).columns.map((c) => c.name)).toEqual(['V0', 'V1'])

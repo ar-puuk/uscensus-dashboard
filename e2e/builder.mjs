@@ -127,6 +127,12 @@ const strip = Object.fromEntries((await page.locator('.yc').evaluateAll((els) =>
 console.log('  year strip', strip['2010'], '|', strip['2011'], '|', strip['2017'], '|', strip['2020'])
 check(/2010 census · H1/.test(strip['2010']) && /ACS 2010–2012 · B25001/.test(strip['2011']) && /ACS, all years · B25001/.test(strip['2017']) && /ACS, all years/.test(strip['2020']), 'year strip: 2010 census, ACS 2010–2012, then ACS all years')
 check((await page.locator('.vchip').count()) === 3, 'three version chips')
+// Census years read the census by default; the variable can ask for ACS there instead.
+const title2010 = () => page.locator('.yc').first().getAttribute('title')
+await page.getByRole('radio', { name: /the ACS estimate/ }).check()
+const acs2010 = await title2010()
+await page.getByRole('radio', { name: /the census count/ }).check()
+check(/^2010: ACS 2010–2012/.test(acs2010) && /^2010: 2010 census/.test(await title2010()), `census-year choice switches 2010 to ACS and back (${acs2010})`)
 await shot('9c-builder-versions')
 await page.getByRole('button', { name: /^(Add|Save) 1 column · 3 versions/ }).click()
 const saved = await page.evaluate(() => window.__app.mine.find((d) => d.columns[0]?.name === 'UNITS_TOT'))
@@ -134,6 +140,8 @@ check(saved && saved.dataset === 'acs5' && saved.versions?.length === 2, `saved 
 const byYear = await page.evaluate(async (key) => {
   const d = window.__app.mine.find((x) => x.columns[0]?.name === 'UNITS_TOT')
   const out = {}
+  const acsFirst = await window.__pipeline.run({ defs: [{ ...d, acsInCensusYear: true }], year: 2010, key, bbox: window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
+  out.acsIn2010 = acsFirst.columns[0]?.dataset
   for (const year of [2010, 2011, 2024]) {
     const r = await window.__pipeline.run({ defs: [d], year, key, bbox: window.__s?.bbox ?? window.__app.zones.bbox, idField: window.__app.idField, keepFields: [], geoKey: window.__app.geoKey, options: { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' } }, () => {})
     out[year] = { dataset: r.columns[0]?.dataset, zones: r.columns[0]?.zones, notes: r.notes }
@@ -142,6 +150,7 @@ const byYear = await page.evaluate(async (key) => {
 }, 'a'.repeat(40)).catch((e) => ({ error: String(e) }))
 if (byYear.error) check(false, `version runs: ${byYear.error}`)
 else console.log('  notes', JSON.stringify(Object.fromEntries(Object.entries(byYear).map(([y, r]) => [y, r.notes]))))
+if (!byYear.error) check(byYear.acsIn2010 === 'acs5', `with ACS chosen for census years, 2010 reads ${byYear.acsIn2010}`)
 if (!byYear.error) check(byYear[2010].dataset === 'dec' && byYear[2011].dataset === 'acs5' && byYear[2024].dataset === 'acs5' && [2010, 2011, 2024].every((y) => byYear[y].zones > 0), `runs read the census in 2010 and ACS in 2011 and 2024 (${[2010, 2011, 2024].map((y) => `${y} ${byYear[y].dataset}`).join(', ')})`)
 
 // 5. Memory breakdown.

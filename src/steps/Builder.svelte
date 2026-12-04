@@ -50,6 +50,8 @@
   let names = $state<Record<string, string>>({})
   let shares = $state(!!editing?.shares)
   let moe = $state(!!editing?.moe)
+  /** In census years, read ACS rather than the census (only matters with both kinds of version). */
+  let acsInCensus = $state(!!editing?.acsInCensusYear)
   label = editing?.label ?? ''
   let extra = $state<ExtraLines[]>([])
 
@@ -231,7 +233,7 @@
   /** Which version each target year reads, for the year strip. */
   const strip = $derived.by(() => {
     if (!versionsNow.length) return []
-    const probe = withVersions({ id: 'strip', label: '', group: '', dataset: versionsNow[0].dataset, table: '', weight: 'population', columns: versionsNow[0].columns }, versionsNow)
+    const probe = withVersions({ id: 'strip', label: '', group: '', dataset: versionsNow[0].dataset, table: '', weight: 'population', columns: versionsNow[0].columns, acsInCensusYear: acsInCensus || undefined }, versionsNow)
     const all = versionsOf(probe)
     return app.years.map((y) => {
       const census = censusFor(app.releases, y, app.options.census)
@@ -241,6 +243,9 @@
       return { y, i, text: v ? `${y}: ${versionName(v)}${v.table ? ` · ${v.table}` : ''}${v.dataset === 'acs5' && acs ? ` (ACS ${acs})` : v.dataset === 'dec' && y !== census ? ` (${census} counts)` : ''}` : `${y}: no version, skipped` }
     })
   })
+  /** Census years with a census version: where the census-or-ACS choice applies. */
+  const bothKinds = $derived(drafts.some((d) => d.dataset === 'dec') && drafts.some((d) => d.dataset === 'acs5'))
+  const decYears = $derived(drafts.filter((d) => d.dataset === 'dec').map((d) => d.census ?? app.census).sort())
   const yearsOf = (i: number) => strip.filter((x) => x.i === i).map((x) => x.y)
   const span = (ys: number[]) => (ys.length ? (ys.length === 1 ? `${ys[0]}` : `${ys[0]}–${ys.at(-1)}`) : 'no years')
   const misfit = (i: number) => i > 0 && drafts[0].columns.length > 0 && versionsNow[i].columns.length > 0 && versionsNow[i].columns.length !== versionsNow[0].columns.length
@@ -424,6 +429,7 @@
       columns: first.columns,
       shares: shares || undefined,
       moe: moe && drafts.some((d) => d.dataset === 'acs5') ? true : undefined,
+      acsInCensusYear: acsInCensus && bothKinds ? true : undefined,
       custom: true,
     }
     const def = withVersions(base, vs)
@@ -528,6 +534,13 @@
             <span role="listitem" class="yc" class:none={x.i < 0} class:here={x.y === app.year} style:--c={x.i >= 0 ? COLORS[x.i % COLORS.length] : undefined} title={x.text}>{String(x.y).slice(2)}</span>
           {/each}
         </div>
+        {#if bothKinds}
+          <div class="cy" role="radiogroup" aria-label="Source in census years">
+            <span>In census years ({decYears.join(', ')}), read</span>
+            <label><input type="radio" name="cy" checked={!acsInCensus} onchange={() => (acsInCensus = false)} />the census count <small>(default)</small></label>
+            <label><input type="radio" name="cy" checked={acsInCensus} onchange={() => (acsInCensus = true)} />the ACS estimate</label>
+          </div>
+        {/if}
         {#if strip.some((x) => x.i < 0)}
           <p class="vnote">No version for {span(strip.filter((x) => x.i < 0).map((x) => x.y))}{strip.filter((x) => x.i < 0).length > 2 && strip.filter((x) => x.i < 0).some((x, k, a) => k && x.y !== a[k - 1].y + 1) ? ' (some years)' : ''}: the variable is skipped there.</p>
         {/if}
@@ -968,6 +981,24 @@
     outline: 1.5px solid var(--text, currentColor);
     outline-offset: 1px;
     font-weight: 600;
+  }
+  .cy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .cy label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text, inherit);
+    cursor: pointer;
+  }
+  .cy small {
+    color: var(--muted2);
   }
   .vnote {
     margin: 0;
