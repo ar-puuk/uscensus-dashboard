@@ -183,9 +183,17 @@ output file, so a run can be reviewed, scheduled, or changed by hand.
 - **Readable.** One section per step on this page, with the run's own values filled in and comments that say what
   each step does, rather than a call into a package.
 
-Open questions: whether the scripts carry the SQL inline or as `.sql` files next to them; how the scripts read the
-zone file in each language (`sf` in R, `geopandas` in Python, or DuckDB's own `ST_Read` in both); and which R and
-Python versions to support.
+Decided:
+
+- **The SQL sits inside the script**, one block per step, not in separate `.sql` files: a single file to share.
+- **Zones are read with `sf` in R and `geopandas` in Python**, then handed to DuckDB for the joins and sums.
+- **As version-agnostic as possible.** Neither R nor Python has long-term-support releases, so the scripts target the
+  current release of each and avoid features that only recent versions have, so older ones keep working. The Python
+  script declares its Python version and dependencies in a [PEP 723](https://peps.python.org/pep-0723/) header (a
+  `# /// script` block in TOML at the top), which `uv run` and `pipx run` read to set up an environment on their own.
+  The R script lists its packages at the top and says which are missing before it starts.
+
+The Export step shows both as grayed-out "Planned" options.
 
 ### Other sources and methods
 

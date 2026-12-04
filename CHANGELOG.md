@@ -38,6 +38,7 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
   from `CENSUS_API_KEY` (never printed).
 - `start-dev.bat` and `stop-dev.bat` for the dev server on port 5199.
 - [`docs/PIPELINE.md`](docs/PIPELINE.md): how a run turns Census data into zone values, step by step.
+- The Export step shows R and Python script exports as planned options (see "Not built yet" in `docs/PIPELINE.md`).
 
 ### Changed
 

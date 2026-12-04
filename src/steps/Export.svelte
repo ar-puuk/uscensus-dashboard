@@ -178,6 +178,23 @@
         </div>
       </section>
 
+      <section>
+        <h2 class="eyebrow">Rerun outside the browser</h2>
+        <div class="fmts">
+          <button type="button" class="fmt" disabled title="Planned: the run as an R script, from the zone file to the output, with the app's own SQL">
+            <span class="fh"><span class="fn">R script</span><span class="badge">Planned</span></span>
+            <span class="mono fe">.R</span>
+            <span class="fb">sf and duckdb, with the run's own SQL</span>
+          </button>
+          <button type="button" class="fmt" disabled title="Planned: the run as a Python script, from the zone file to the output, with the app's own SQL">
+            <span class="fh"><span class="fn">Python script</span><span class="badge">Planned</span></span>
+            <span class="mono fe">.py</span>
+            <span class="fb">geopandas and duckdb, PEP 723 header</span>
+          </button>
+        </div>
+        <p class="rerun">recipe.json, in the bundle with the data dictionary and methods, reruns the same settings in this app.</p>
+      </section>
+
       <section class="opts">
         <div class="grid">
           <label class="fld">
@@ -274,6 +291,11 @@
     text-align: right;
     font-size: 11px;
     color: var(--muted);
+  }
+  .rerun {
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: var(--muted2);
   }
   .fmt:disabled {
     opacity: 0.5;
