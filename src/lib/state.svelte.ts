@@ -3,7 +3,7 @@ import { CATALOG, DEFAULT_ON, KEYLESS, PRESETS, columnCount } from './catalog'
 import { loadKey, saveKey, verifyKey } from './census'
 import { query, warmUp } from './db'
 import { loadMine, migrateDef, saveMine } from './builder'
-import { blocksTable, defForYear, findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, runPlan, zoneStatsTable, type Geography, type Overlap, type RunResult } from './pipeline'
+import { availability, blocksTable, defForYear, findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, runPlan, zoneStatsTable, type Availability, type Geography, type Overlap, type RunResult } from './pipeline'
 import { acsBgYears, cachedReleases, lastCensus, loadReleases, pepYearFor, targetYears, type Releases } from './releases'
 import { shortNames } from './writers'
 import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
@@ -135,6 +135,10 @@ class AppState {
   selected = $state<string[]>([...DEFAULT_ON])
   weights = $state<Record<string, Weight>>({})
   editing = $state.raw<VariableDef | null>(null)
+  /** Where each chosen Census variable comes from in the target year, and at what level, by definition id. */
+  avail = $state.raw<Record<string, Availability | null>>({})
+  #availDone = new Map<string, Availability | null>()
+  #availRun = 0
   /** Sources switched off on the Year & sources step; their variables are skipped. */
   sourcesOff = $state<SourceId[]>([])
   options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, census: 'last', ...loadPrefs().options })
@@ -166,6 +170,16 @@ class AppState {
       })
       $effect(() => {
         localStorage.setItem(OPTIONS_STORE, JSON.stringify({ options: this.options, naming: this.naming }))
+      })
+      // Check where the chosen Census variables are published in this year (cached, so a change re-checks only what is new).
+      $effect(() => {
+        const defs = this.chosenRaw.filter(needsKey)
+        const year = this.year
+        const options = { census: this.options.census, pep: false }
+        const key = this.hasKey ? this.key.trim() : ''
+        const geo = this.geo
+        void this.releases
+        untrack(() => this.checkAvailability(defs, year, options, key, geo))
       })
       // The blocks follow the census the year uses: read them (in the background) whenever that changes.
       $effect(() => {
@@ -438,6 +452,52 @@ class AppState {
     } finally {
       if (current()) this.geoBusy = false
     }
+  }
+
+  /**
+   * Fill `avail` for the chosen Census variables: the release each uses in the year and the finest level the API has
+   * values at, probed in a county (and tract) of the zones, or in Washington, DC before zones are loaded.
+   */
+  async checkAvailability(defs: VariableDef[], year: number, options: Pick<RunOptions, 'census' | 'pep'>, key: string, geo: Geography | null) {
+    const runId = ++this.#availRun
+    if (!key) {
+      this.avail = {}
+      return
+    }
+    let at: { state: string; county: string; tract?: string } = { state: '11', county: '001' }
+    if (geo?.counties.length) {
+      at = { state: geo.counties[0].state, county: geo.counties[0].county }
+      // A tract only from blocks of the census this year uses (block probes are limited to one tract).
+      if (geo.census === runPlan(this.releases, year, options).census) {
+        const [r] = await query(`SELECT geoid FROM ${blocksTable(geo.census)} WHERE _zid IS NOT NULL ORDER BY pop DESC LIMIT 1`).catch(() => [])
+        if (r) at = { state: String(r.geoid).slice(0, 2), county: String(r.geoid).slice(2, 5), tract: String(r.geoid).slice(5, 11) }
+      }
+    }
+    const sigOf = (d: VariableDef) => JSON.stringify([year, options, at, d.dataset, d.table, d.columns, d.census ?? null, d.byCensus ?? null, d.acsYears ?? null, d.weight])
+    const next: Record<string, Availability | null> = {}
+    for (const d of defs) if (this.#availDone.has(sigOf(d))) next[d.id] = this.#availDone.get(sigOf(d))!
+    this.avail = next
+    for (const d of defs) {
+      const sig = sigOf(d)
+      if (this.#availDone.has(sig)) continue
+      let a: Availability | null = null
+      try {
+        a = await availability(d, year, options, key, at)
+        this.#availDone.set(sig, a)
+      } catch {
+        // Network trouble or a rejected key: no flag rather than a wrong one; checked again next time.
+      }
+      if (runId !== this.#availRun) return
+      this.avail = { ...this.avail, [d.id]: a }
+    }
+  }
+
+  /** Chosen variables that this year reads coarser than usual, or skips. */
+  get flagged(): { d: VariableDef; a: Availability }[] {
+    return this.chosenRaw.flatMap((d) => {
+      const a = this.avail[d.id]
+      return a?.flag ? [{ d, a }] : []
+    })
   }
 
   /** Block internal points as GeoJSON for the map (outside = not in any zone). */

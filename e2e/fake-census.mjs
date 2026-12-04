@@ -26,11 +26,15 @@ export async function fakeCensus(page) {
         vars.map((v) => (v === 'POP' ? '1100' : v === 'YEAR' ? '2024' : '7')).concat([state, c]),
         vars.map((v) => (v === 'POP' ? '600' : v === 'YEAR' ? '2024' : '7')).concat([state, c]), // a breakdown row, ignored
       ])]
-    } else if (forGeo.startsWith('block group') || forGeo.startsWith('tract')) {
+    } else if (forGeo.startsWith('block group') || forGeo.startsWith('tract') || forGeo.startsWith('county')) {
       const tract = forGeo.startsWith('tract')
-      const mine = tract ? [...new Set(bgs.map((g) => g.slice(0, 11)))].filter((g) => g.startsWith(state + county)) : bgs.filter((g) => g.startsWith(state + county))
+      const cty = forGeo.startsWith('county')
+      const want = cty ? forGeo.slice(7) : county
+      const mine = cty
+        ? [...new Set(bgs.map((g) => g.slice(0, 5)))].filter((g) => g.startsWith(state) && (want === '*' || g.slice(2) === want))
+        : tract ? [...new Set(bgs.map((g) => g.slice(0, 11)))].filter((g) => g.startsWith(state + county)) : bgs.filter((g) => g.startsWith(state + county))
       // Lines are made so that _001 is the sum of _002.._0nn for each table; MOE lines are 30% of the estimate.
-      body = [[...vars, 'state', 'county', 'tract', ...(tract ? [] : ['block group'])], ...mine.map((g) => {
+      body = [[...vars, 'state', 'county', ...(cty ? [] : ['tract']), ...(tract || cty ? [] : ['block group'])], ...mine.map((g) => {
         const h = hash(g)
         return vars.map((v) => {
           const line = Number(v.match(/_(\d{3})[EM]$/)?.[1] ?? 1)
@@ -48,9 +52,11 @@ export async function fakeCensus(page) {
             e = line === 1 ? own + rent : line === 2 ? own : line === 10 ? rent : leaf(line)
           }
           // B17001 (poverty status) is published by tract only: block-group values are empty, as on the real API.
-          if (!tract && v.startsWith('B17001_')) return null
+          if (!tract && !cty && v.startsWith('B17001_')) return null
+          // B16001 (language spoken at home, detailed) by county only; PCT12 (census sex by age) by tract and up.
+          if (!cty && v.startsWith('B16001_')) return null
           return String(v.endsWith('M') ? Math.round(e * 0.3) : e)
-        }).concat(tract ? [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11)] : [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
+        }).concat(cty ? [g.slice(0, 2), g.slice(2, 5)] : tract ? [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11)] : [g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
       })]
     } else {
       const mine = blocks.filter((b) => b.startsWith(state + county))
@@ -58,6 +64,7 @@ export async function fakeCensus(page) {
         const h = hash(b) % 5
         // H9: 002..008 sizes, 001 = sum; P1/P18/H1 simple.
         return vars.map((v) => {
+          if (v.startsWith('PCT12_')) return null
           if (v === 'H9_001N') return String(7 * h)
           if (/^H9_00[2-8]N$/.test(v)) return String(h)
           if (v === 'P1_001N') return String(3 * h)

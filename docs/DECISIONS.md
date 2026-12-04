@@ -44,11 +44,19 @@ defaults cover the time before the catalog answers.
 
 - **ACS geography is the decade's census geography.** Releases up to 2019 are on 2010 block groups, 2020 on are on 2020
   block groups. ACS 2009–2012 is on the API by tract only (2009 is on 2000 geography and is not used).
-- **Tables the API does not publish by block group are read by tract.** A block-group request for a tract-only table
-  (B17001, B23001, B08201, …) returns rows whose values are all null; those columns are detected and the table is read
-  again by tract. In 2010–2012 every ACS table is read by tract (the matrix hatches those years). A tract estimate is
-  split to blocks exactly like a block-group one, by the census's weights over the tract (`left(bg, 11)`), and summed
-  to zones; area weighting uses the union of the tract's block-group outlines.
+- **Every table is read at the finest level the API has values for it, then split to blocks.** A request at a level
+  a table is not published at returns rows of nulls (ACS B17001, B08201 by block group; census PCT tables by block).
+  Those columns are detected and the table is read again one level up: block group (ACS) or block (census), then
+  tract, then county. In 2010–2012 every ACS table starts at tract (the matrix hatches those years). Estimates read
+  above the block are split to blocks by the census's weights over their unit (`left(bg, 11)` for tracts, `left(bg, 5)`
+  for counties) and summed to zones, census counts included; area weighting (ACS only) uses the union of the unit's
+  block-group outlines. Tables published only for states (ACS B16001 in 2022) are skipped with a note.
+- **Tables a release does not have are skipped**, found from its table metadata (`groups/<table>.json`, no key; B24010
+  is not in ACS 2022), instead of failing the run.
+- **The Variables step flags all of this before a run** (`availability()`): for each chosen Census variable it finds the
+  release the year uses, checks the table's lines in that release's metadata, and probes the finest level with values
+  in one county of the zones (one tract for blocks). "tract only" and "county only" rows are split from there;
+  "not in ACS 2022", "state only" and "not in 2010 codes" rows are skipped. Probes are cached like any response.
 - **The census is a setting, defaulting to the last census before the year.** It decides the blocks that place data in
   zones, the population, household (2010 SF1 H13, 2020 DHC H9) and housing-unit weights, and the Decennial counts.
   TIGERweb serves 2010 blocks (`tigerWMS_Census2010` layer 18, block groups 16) and 2020 blocks (layer 10, 8).
@@ -101,5 +109,6 @@ slivers of generalized outlines) is dropped before whole-county blocks are read.
 - **Testing without a key.** `e2e/engine.mjs` answers api.census.gov data calls with synthetic, internally consistent numbers via
   Playwright routing, while TIGERweb and NCES stay live. It checks parts, shares, MOEs, derived columns, PEP, both
   allocations, integerizing, 2017 runs on 2010 blocks and on 2020 blocks placed in 2010 block groups, a tract-only table,
-  2011 by tract, and the XLSX/roll-up export. `e2e/real-census.mjs` runs the same paths against the real API with
+  2011 by tract, a tract-only census table, a county-only ACS table, a table missing from the release, the
+  availability flags, and the XLSX/roll-up export. `e2e/real-census.mjs` runs the same paths against the real API with
   `CENSUS_API_KEY` from `.env` (`node --env-file=.env e2e/real-census.mjs`; the key is never printed).

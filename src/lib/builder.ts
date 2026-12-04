@@ -308,7 +308,8 @@ export function buildDef(t: ParsedTable, recipe: BuilderRecipe, label?: string):
     dataset: recipe.dataset,
     ...(recipe.dataset === 'dec' ? { census: recipe.census ?? 2020 } : {}),
     table: t.table,
-    weight: recipe.dataset === 'acs5' ? (recipe.weight ?? 'households') : 'population',
+    // Census tables published only for tracts or counties are split to blocks too: housing tables by households.
+    weight: recipe.dataset === 'acs5' ? (recipe.weight ?? 'households') : /^H/.test(t.table) ? 'households' : 'population',
     columns,
     // Hand-added columns overlap the generated ones, so the table-total check no longer applies.
     complete: !recipe.total && !recipe.extra?.length && isComplete(t, recipe.rules),

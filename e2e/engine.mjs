@@ -176,6 +176,52 @@ const pv20 = await previewMatches('block', 'inc', 2017, 2020)
 check(pv20.n === 3 && pv20.maxDiff < 1e-6, `cross-census preview equals the run (max diff ${pv20.maxDiff}; ${pv20.source})`)
 census.setBlocks(geo.blocks)
 
+// Coarser levels: a census table published only by tract (PCT12), an ACS table only by county (B16001 in 2022), and
+// a table the release does not have (B24010 is gone from ACS 2022). The first two are split to blocks from there; the
+// third is skipped. The availability check flags all three before a run, and the preview reads them the same way.
+const coarse = await page.evaluate(async (key) => {
+  const col = (name, v) => ({ name, label: name, terms: [{ v }] })
+  const defs = [
+    { id: 'sexage', label: 'Sex by age (census)', group: '', dataset: 'dec', census: 2020, table: 'PCT12', weight: 'population', columns: [col('PCT_TOT', 'PCT12_001N'), col('PCT_M', 'PCT12_002N')] },
+    { id: 'lang', label: 'Language detail', group: '', dataset: 'acs5', table: 'B16001', weight: 'population', columns: [col('LANG_TOT', 'B16001_001E'), col('LANG_EN', 'B16001_002E')] },
+    { id: 'occ', label: 'Occupation detail', group: '', dataset: 'acs5', table: 'B24010', weight: 'population', columns: [col('OCC_TOT', 'B24010_001E')] },
+    ...window.__catalog.CATALOG.filter((d) => ['inc', 'hh'].includes(d.id)),
+  ]
+  const g = await window.__pipeline.prepareGeography('t1', window.__s.bbox, { census: 2020 })
+  const at = { state: g.counties[0].state, county: g.counties[0].county }
+  const options = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' }
+  const avail = {}
+  for (const d of defs) avail[d.id] = await window.__pipeline.availability(d, 2022, options, key, at)
+  const res = await window.__pipeline.run({ defs, year: 2022, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 't1', options }, () => {})
+  const cols = (await window.__db.query(`DESCRIBE result`)).map((r) => String(r.column_name))
+  const pv = []
+  for (const d of defs.slice(0, 2)) {
+    const lines = d.columns.map((c) => c.terms[0].v)
+    const p = await window.__pipeline.previewDef({ def: d, lines, key, geoKey: 't1', bbox: window.__s.bbox, year: 2022, idField: 'TAZID', allocation: 'block' })
+    const full = await window.__db.query(`SELECT _zid, ${d.columns.map((c) => `"${c.name}"::DOUBLE AS "${c.name}"`).join(', ')} FROM result WHERE _zid IN (${p.zones.map((z) => z.zid).join(',')})`)
+    const byZ = new Map(full.map((r) => [Number(r._zid), r]))
+    pv.push({ source: p.source, maxDiff: Math.max(...p.zones.flatMap((z) => d.columns.map((c, i) => Math.abs(z.values[i] - Number(byZ.get(z.zid)?.[c.name] ?? NaN))))) })
+  }
+  return { avail, notes: res.notes, columns: res.columns, cols, pv }
+}, FAKE_KEY).catch((e) => ({ error: String(e) }))
+if (coarse.error) check(false, `coarse levels: ${coarse.error}`)
+else {
+  console.log('coarse-level notes', coarse.notes)
+  console.log('availability', Object.fromEntries(Object.entries(coarse.avail).map(([k, a]) => [k, a && `${a.source} ${a.level} ${a.flag}`])))
+  const av = coarse.avail
+  check(av.sexage?.level === 'tract' && av.sexage.flag === 'tract only', 'availability: census PCT12 flagged tract only')
+  check(av.lang?.level === 'county' && av.lang.flag === 'county only', 'availability: ACS B16001 flagged county only')
+  check(av.occ?.level === null && av.occ.flag === 'not in ACS 2022', 'availability: B24010 flagged as not in ACS 2022')
+  check(av.inc?.flag === '' && av.inc.level === 'block group' && av.hh?.flag === '', 'availability: block-group tables not flagged')
+  const qa = (n) => coarse.columns.find((c) => c.name === n)
+  check(coarse.notes.some((n) => n.startsWith('PCT12: published by tract only in the 2020 census')) && qa('PCT_TOT')?.zones > 0, 'tract-only census table read by tract and split to blocks')
+  check(Math.abs(qa('PCT_TOT').zones + qa('PCT_TOT').unallocated - qa('PCT_TOT').region) / qa('PCT_TOT').region < 0.2, `PCT12 reaches the zones (${qa('PCT_TOT').zones.toFixed(0)} of ${qa('PCT_TOT').region.toFixed(0)})`)
+  check(coarse.notes.some((n) => n.startsWith('B16001: published by county only in ACS 2022')) && qa('LANG_TOT')?.zones > 0 && qa('LANG_TOT').zones <= qa('LANG_TOT').region + 1e-6, 'county-only ACS table read by county and split to blocks')
+  check(coarse.notes.some((n) => n.startsWith('Occupation detail: skipped')) && !coarse.cols.includes('OCC_TOT'), 'table missing from the release is skipped with a note')
+  check(qa('INC_14999')?.zones > 0, 'block-group tables still read alongside')
+  check(coarse.pv.every((p) => p.maxDiff < 1e-6), `coarse-level previews equal the run (${coarse.pv.map((p) => `${p.source}: ${p.maxDiff}`).join('; ')})`)
+}
+
 // 6. Export: xlsx + parent rollup + extras in the dictionary.
 const ex = await page.evaluate(async (key) => {
   const cat = window.__catalog

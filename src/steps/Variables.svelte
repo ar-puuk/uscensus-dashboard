@@ -66,7 +66,9 @@
   const shown = (d: VariableDef) => (app.hasKey ? app.forYear(d) : d)
   const weightOf = (d: VariableDef) => app.weights[d.id] ?? d.weight
   const weightText = (d: VariableDef) => (d.dataset === 'acs5' ? `${WEIGHT_TEXT[weightOf(d)]} ${app.census}` : d.dataset === 'nces' ? 'school point' : `${app.census} block exact`)
-  const hasProblems = $derived(app.duplicateColumns.length > 0 || (longNames.length > 0 && !app.naming.shpSafe) || app.blocked.length > 0)
+  const hasProblems = $derived(app.duplicateColumns.length > 0 || (longNames.length > 0 && !app.naming.shpSafe) || app.blocked.length > 0 || app.flagged.length > 0)
+  const coarse = $derived(app.flagged.filter((f) => f.a.level))
+  const skipped = $derived(app.flagged.filter((f) => !f.a.level))
   const canEdit = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec'
 </script>
 
@@ -120,11 +122,12 @@
                 <span class="vl">
                   {d.label}{#if locked}<span class="lockic" title="Needs a Census key"><Icon name="lock" size={12} /></span>{/if}{#if off}<span class="tag">source off</span>{/if}
                   {#if d.custom}<span class="tag">yours</span>{:else if d.derived?.length}<span class="tag">not additive</span>{/if}
+                  {#if on && app.avail[d.id]?.flag}{@const a = app.avail[d.id]!}<span class="tag flag" class:skip={!a.level} title={a.detail}>{a.flag}</span>{/if}
                 </span>
                 <span class="mono cols">{d.columns.map((c) => c.name).join(', ')}{#if extra.length}<span class="ex">&nbsp;+ {extra.join(' · ')}</span>{/if}</span>
               </span>
               <span class="src mono" title="{DATASET[shown(d).dataset]} {shown(d).table}{shown(d) !== d ? ` in ${app.year}: ACS block groups split by ${app.census} counts` : ''}">{DATASET[shown(d).dataset]} {shown(d).table}</span>
-              <span class="wt">{weightText(shown(d))}</span>
+              <span class="wt">{weightText(shown(d))}{#if on && app.avail[d.id]?.coarse && app.avail[d.id]?.level}{@const l = app.avail[d.id]!.level}<span class="from"> · from {l === 'county' ? 'counties' : `${l}s`}</span>{/if}</span>
               <span class="r mono">{d.columns.length + extra.length}</span>
               <span class="act">
                 {#if canEdit(d)}<button class="mini" type="button" title="Edit in the builder: lines, grouping, weight" aria-label="Edit {d.label}" onclick={() => app.openBuilder(d)}><Icon name="sliders" size={14} /></button>
@@ -201,6 +204,14 @@
         {/if}
         {#if app.blocked.length}
           <div class="ck"><span class="warn"><Icon name="key" size={15} /></span><span>{app.blocked.length} selected variables need a Census key and will be skipped</span></div>
+        {/if}
+        {#if skipped.length}
+          <div class="ck"><span class="bad"><Icon name="alert" size={15} /></span><span>{skipped.length} selected {skipped.length === 1 ? 'variable is' : 'variables are'} not available in {app.year} and will be skipped
+            {#each skipped as { d, a }}<small title={a.detail}>{d.label}: {a.flag}</small>{/each}</span></div>
+        {/if}
+        {#if coarse.length}
+          <div class="ck"><span class="warn"><Icon name="alert" size={15} /></span><span>{coarse.length} selected {coarse.length === 1 ? 'variable is' : 'variables are'} published only for larger areas in {app.year}, and split to blocks from there
+            {#each coarse as { d, a }}<small title={a.detail}>{d.label}: {a.source}, {a.flag}</small>{/each}</span></div>
         {/if}
       </section>
       {/if}
@@ -369,6 +380,20 @@
     background: var(--accent-soft);
     color: var(--link);
     white-space: nowrap;
+  }
+  .wt .from {
+    color: var(--warn-text);
+  }
+  .tag.flag {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .tag.flag.skip {
+    background: var(--bad-bg);
+    color: var(--bad);
+  }
+  .bad {
+    color: var(--bad);
   }
   .lockic {
     display: inline-flex;

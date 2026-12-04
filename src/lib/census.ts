@@ -104,6 +104,77 @@ export async function listGroups(path: string): Promise<CensusGroup[]> {
   return meta.groups.map((g) => ({ name: g.name, description: g.description }))
 }
 
+/** Geographic levels a table can be published at, finest first. */
+export type Level = 'block' | 'block group' | 'tract' | 'county' | 'state'
+
+const GEO_COLS: Record<Level, string[]> = {
+  block: ['state', 'county', 'tract', 'block'],
+  'block group': ['state', 'county', 'tract', 'block group'],
+  tract: ['state', 'county', 'tract'],
+  county: ['state', 'county'],
+  state: ['state'],
+}
+
+/** The `for`/`in` part of a request for every unit of a level in a county (one tract, when given). */
+function geoQuery(level: Level, c: { state: string; county: string }, tract = '*'): string {
+  if (level === 'state') return `&for=state:${c.state}`
+  if (level === 'county') return `&for=county:${c.county}&in=state:${c.state}`
+  if (level === 'tract') return `&for=tract:*&in=state:${c.state}&in=county:${c.county}`
+  return `&for=${encodeURIComponent(level)}:*&in=state:${c.state}&in=county:${c.county}&in=tract:${tract}`
+}
+
+/** Census table (group) a line belongs to: B19001_002E → B19001, H9_002N → H9, H013002 → H13, P012A002 → P12A. */
+export function tableOfVar(v: string): string {
+  const u = v.match(/^([A-Z0-9]+)_\d{3}[EMN]$/)
+  if (u) return u[1]
+  const m = v.match(/^([A-Z]+)(\d{3})([A-Z]{0,2})\d{3}$/)
+  return m ? `${m[1]}${Number(m[2])}${m[3]}` : v
+}
+
+/**
+ * Lines a release does not have, from its table metadata (no key needed): a table that is not in that year's
+ * release, or lines it no longer has. Tables whose metadata cannot be read are assumed present.
+ */
+export async function missingVars(path: string, vars: string[]): Promise<string[]> {
+  const byTable = new Map<string, string[]>()
+  for (const v of new Set(vars)) byTable.set(tableOfVar(v), [...(byTable.get(tableOfVar(v)) ?? []), v])
+  const out: string[] = []
+  await Promise.all(
+    [...byTable].map(async ([table, vs]) => {
+      try {
+        const meta = await getJson<{ variables: Record<string, unknown> }>(`${API}/${path}/groups/${table}.json`)
+        for (const v of vs) if (!(v in meta.variables)) out.push(v)
+      } catch (e) {
+        if ((e as Error).name === 'NotFound') out.push(...vs)
+      }
+    }),
+  )
+  return out
+}
+
+/**
+ * The finest level, from `levels` (finest first), at which a release publishes a line, probed in one county (and
+ * one tract, for block groups and blocks): a table not published at a level comes back as nulls there. Null when it
+ * has values at none of them. Responses are cached like any other, so a probe is read once.
+ */
+export async function lineLevel(
+  path: string,
+  levels: Level[],
+  v: string,
+  at: { state: string; county: string; tract?: string },
+  key: string,
+): Promise<Level | null> {
+  for (const level of levels) {
+    // One tract only for blocks: block groups may be in another decade's tracts (ACS 2013–2019 on 2010 geography).
+    const url = `${API}/${path}?get=${v}${geoQuery(level, at, level === 'block' ? (at.tract ?? '*') : '*')}${key ? `&key=${key}` : ''}`
+    const rows = await getJson<(string | null)[][]>(url).catch(async (e) => {
+      throw await asKeyError(e)
+    })
+    if (rows.slice(1).some((r) => r[0] !== null && Number(r[0]) > -100000000)) return level
+  }
+  return null
+}
+
 /**
  * Fetch variables for every tract or block group (ACS) or block (Decennial) in the given counties.
  * Returns rows keyed by full GEOID. The API allows 50 variables per request, so wide requests are split.
@@ -112,7 +183,7 @@ export async function listGroups(path: string): Promise<CensusGroup[]> {
  */
 export async function fetchSmallArea(
   path: string,
-  level: 'tract' | 'block group' | 'block',
+  level: Level,
   vars: string[],
   counties: CountyRef[],
   key: string,
@@ -126,15 +197,13 @@ export async function fetchSmallArea(
   let done = 0
   // Requests run a few at a time to stay polite to the API.
   const run = async ({ c, p }: { c: CountyRef; p: string[] }) => {
-    const url =
-      `${API}/${path}?get=${p.join(',')}` +
-      `&for=${encodeURIComponent(level)}:*&in=state:${c.state}&in=county:${c.county}${level === 'tract' ? '' : '&in=tract:*'}&key=${key}`
+    const url = `${API}/${path}?get=${p.join(',')}${geoQuery(level, c)}&key=${key}`
     const rows = await getJson<string[][]>(url).catch(async (e) => {
       throw await asKeyError(e)
     })
     const [head, ...body] = rows
     const idx = (n: string) => head.indexOf(n)
-    const geoCols = level === 'block' ? ['state', 'county', 'tract', 'block'] : level === 'tract' ? ['state', 'county', 'tract'] : ['state', 'county', 'tract', 'block group']
+    const geoCols = GEO_COLS[level]
     for (const r of body) {
       const geoid = geoCols.map((g) => r[idx(g)]).join('')
       const rec = out.get(geoid) ?? {}

@@ -57,6 +57,33 @@ if (out['2017'] && out['2020'] && out['2011']) {
   const p11 = col(out['2011'], 'TOTPOP').region, p17 = col(out['2017'], 'TOTPOP').region, p20 = col(out['2020'], 'TOTPOP').region
   check(p11 < p17 && p17 < p20, `county population grows: 2011 ${Math.round(p11)}, 2017 ${Math.round(p17)}, 2020 ${Math.round(p20)}`)
 }
+
+// Where tables are published in 2022: by block group (B19001), tract only (B17001; census PCT12), state only (B16001),
+// or not at all (B24010). Coarse ones are split to blocks from there; the rest are skipped.
+const lv = await page.evaluate(async (key) => {
+  const col = (name, v) => ({ name, label: name, terms: [{ v }] })
+  const mk = (id, dataset, table, v, extra = {}) => ({ id, label: id, group: '', dataset, table, weight: 'population', columns: [col(id.toUpperCase(), v)], ...extra })
+  const defs = [mk('inc1', 'acs5', 'B19001', 'B19001_002E'), mk('pov', 'acs5', 'B17001', 'B17001_002E'), mk('sexage', 'dec', 'PCT12', 'PCT12_001N', { census: 2020 }), mk('lang', 'acs5', 'B16001', 'B16001_001E'), mk('occ', 'acs5', 'B24010', 'B24010_001E')]
+  const options = { allocation: 'block', moe: false, integerize: false, pep: false, census: 'last' }
+  const g = await window.__pipeline.prepareGeography('real', window.__s.bbox, { census: 2020 })
+  const avail = {}
+  for (const d of defs) avail[d.id] = await window.__pipeline.availability(d, 2022, options, key, { state: g.counties[0].state, county: g.counties[0].county })
+  const res = await window.__pipeline.run({ defs, year: 2022, key, bbox: window.__s.bbox, idField: 'TAZID', keepFields: [], geoKey: 'real', options }, () => {})
+  return { avail, notes: res.notes, columns: res.columns }
+}, key).catch((e) => ({ error: String(e?.message ?? e).replace(/key=[0-9a-f]+/gi, 'key=…') }))
+if (lv.error) check(false, `levels: ${lv.error}`)
+else {
+  for (const [id, a] of Object.entries(lv.avail)) console.log(`  ${id}: ${a?.source} ${a?.level} ${a?.flag || '(usual)'}`)
+  for (const n of lv.notes) console.log('     note:', n)
+  check(lv.avail.inc1?.level === 'block group' && !lv.avail.inc1.flag, 'B19001 by block group, not flagged')
+  check(lv.avail.pov?.flag === 'tract only' && lv.avail.sexage?.flag === 'tract only', 'B17001 and census PCT12 flagged tract only')
+  check(lv.avail.lang?.level === null && lv.avail.occ?.level === null, `B16001 (${lv.avail.lang?.flag}) and B24010 (${lv.avail.occ?.flag}) flagged as skipped`)
+  for (const n of ['POV', 'SEXAGE']) {
+    const c = lv.columns.find((x) => x.name === n)
+    check(c && c.zones > 0.9 * c.region, `${n}: ${c ? pct(c.zones, c.region) : '–'} of the county total lands in zones`)
+  }
+  check(!lv.columns.some((x) => ['LANG', 'OCC'].includes(x.name)), 'skipped tables write no columns')
+}
 await browser.close()
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nall real-census checks passed')
 process.exit(fails.length ? 1 : 0)

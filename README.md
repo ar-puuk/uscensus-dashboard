@@ -17,11 +17,12 @@ no server to deploy, only static files.
    IPEDS) uses that year or its nearest earlier release. Blocks and Decennial counts come from the last census before
    the year (2010 for 2013–2019) unless you pick the other one; ACS releases up to 2019 are on 2010 block groups and
    later ones on 2020 block groups, and blocks from the other census are placed in them by internal point. Tables the
-   API publishes only by tract (and every table in 2010–2012) are read by tract and split the same way. Choose how ACS block-group
+   API publishes only by tract or county (and every ACS table in 2010–2012) are read there and split the same way. Choose how ACS block-group
    estimates are split to zones: by block weights (population, households, housing units) or by area.
 3. **Variables.** Pick from a catalog grouped by topic (population and housing, household segments, employment,
    education, equity), or build your own from any ACS or Decennial table. The builder reads a table's dimensions from
    its labels, so you can combine, keep, split by breakpoints or regroup lines by dragging them between columns.
+   Chosen variables are flagged when the year's release publishes them only by tract or county, or not at all.
 4. **Review.** A choropleth of every column, a sortable zone table, a SQL console on the results, control totals
    against the source, and checks that the parts add up.
 5. **Export.** GeoPackage, Shapefile, GeoParquet, FlatGeobuf, GeoJSON, KML, or a table only (CSV or Excel), in the
