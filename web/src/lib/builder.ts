@@ -246,7 +246,7 @@ export function defaultRules(t: ParsedTable): DimRule[] {
 }
 
 /** Columns produced by a recipe, in table order. Names are unique and sanitized. */
-export function buildColumns(t: ParsedTable, recipe: Pick<BuilderRecipe, 'rules' | 'prefix' | 'total' | 'names'>): OutColumn[] {
+export function buildColumns(t: ParsedTable, recipe: Pick<BuilderRecipe, 'rules' | 'prefix' | 'total' | 'names' | 'extra'>): OutColumn[] {
   const prefix = safe(recipe.prefix) || t.table
   const per = t.dims.map((d, i) => slices(d, recipe.rules[i] ?? { mode: 'combine' }))
   let combos: { names: string[]; labels: string[]; match: ((l: Leaf) => boolean)[] }[] = [{ names: [], labels: [], match: [] }]
@@ -277,6 +277,12 @@ export function buildColumns(t: ParsedTable, recipe: Pick<BuilderRecipe, 'rules'
     used.add(name)
     out.push({ name: safe(recipe.names?.[name] ?? name), label: c.labels.filter(Boolean).join(', ') || 'Total', terms })
   }
+  const leaves = new Set(t.leaves.map((l) => l.v))
+  for (const x of recipe.extra ?? []) {
+    const terms = x.lines.filter((v) => leaves.has(v)).map((v) => ({ v }))
+    if (!terms.length) continue
+    out.push({ name: safe(x.name) || `${prefix}_X${out.length + 1}`, label: x.label || x.name, terms })
+  }
   return out
 }
 
@@ -303,7 +309,8 @@ export function buildDef(t: ParsedTable, recipe: BuilderRecipe, label?: string):
     table: t.table,
     weight: recipe.dataset === 'acs5' ? (recipe.weight ?? 'households') : 'population',
     columns,
-    complete: !recipe.total && isComplete(t, recipe.rules),
+    // Hand-added columns overlap the generated ones, so the table-total check no longer applies.
+    complete: !recipe.total && !recipe.extra?.length && isComplete(t, recipe.rules),
     shares: recipe.shares || undefined,
     moe: recipe.dataset === 'acs5' && recipe.moe ? true : undefined,
     recipe,

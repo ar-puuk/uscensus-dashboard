@@ -170,3 +170,20 @@ describe('catalog recipes', () => {
     expect(isComplete(t, [rules[0], { mode: 'manual', groups: [{ name: 'None', values: [veh[0]] }] }])).toBe(false)
   })
 })
+
+describe('added columns', () => {
+  it('appends hand-picked lines after the generated columns and turns off the parts check', () => {
+    const t = table('B19001')
+    const recipe = {
+      dataset: 'acs5' as const,
+      table: 'B19001',
+      prefix: 'INC',
+      rules: [{ mode: 'breaks' as const, breaks: [50000] }],
+      extra: [{ name: 'inc_lt25k', label: 'Under $25,000', lines: ['B19001_002E', 'B19001_003E', 'B19001_004E', 'B19001_005E', 'NOT_A_LINE'] }],
+    }
+    const cols = buildColumns(t, recipe)
+    expect(cols.map((c) => c.name)).toEqual(['INC_LT50K', 'INC_50KP', 'INC_LT25K'])
+    expect(termsOf(cols, 'INC_LT25K')).toEqual(['B19001_002E', 'B19001_003E', 'B19001_004E', 'B19001_005E'])
+    expect(buildDef(t, recipe).complete).toBe(false)
+  })
+})

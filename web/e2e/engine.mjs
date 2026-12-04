@@ -4,62 +4,14 @@
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fakeCensus } from './fake-census.mjs'
 
 const FAKE_KEY = 'a'.repeat(40)
 const browser = await chromium.launch()
 const page = await browser.newPage()
 page.on('console', (m) => m.type() === 'error' && console.log('console', m.text().slice(0, 300)))
 
-// Every block group / block gets values derived from its id so they differ; MOE = 30% of the estimate.
-const hash = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7)
-let bgs = []
-let blocks = []
-await page.route(/api\.census\.gov\/data\/.*(acs5|dec\/dhc|pep\/charv)\?/, async (route) => {
-  const u = new URL(route.request().url())
-  const vars = u.searchParams.get('get').split(',')
-  const forGeo = u.searchParams.get('for') ?? ''
-  const ins = u.searchParams.getAll('in')
-  const state = ins.find((x) => x.startsWith('state:'))?.slice(6)
-  const county = ins.find((x) => x.startsWith('county:'))?.slice(7)
-  let body
-  if (u.pathname.includes('pep/charv')) {
-    const counties = [...new Set(blocks.map((b) => b.slice(2, 5)))]
-    body = [[...vars, 'state', 'county'], ...counties.flatMap((c) => [
-      vars.map((v) => (v === 'POP' ? '1000' : v === 'YEAR' ? '2020' : '4')).concat([state, c]),
-      vars.map((v) => (v === 'POP' ? '1100' : v === 'YEAR' ? '2024' : '7')).concat([state, c]),
-      vars.map((v) => (v === 'POP' ? '600' : v === 'YEAR' ? '2024' : '7')).concat([state, c]), // a breakdown row, ignored
-    ])]
-  } else if (forGeo.startsWith('block group')) {
-    const mine = bgs.filter((g) => g.startsWith(state + county))
-    // Lines are made so that _001 is the sum of _002.._0nn for each table; MOE lines are 30% of the estimate.
-    body = [[...vars, 'state', 'county', 'tract', 'block group'], ...mine.map((g) => {
-      const h = hash(g)
-      return vars.map((v) => {
-        const line = Number(v.match(/_(\d{3})[EM]$/)?.[1] ?? 1)
-        const est = line === 1 ? 0 : ((h + line * 13) % 40) + 1
-        const tableSum = (n) => Array.from({ length: n - 1 }, (_, i) => ((h + (i + 2) * 13) % 40) + 1).reduce((a, b) => a + b, 0)
-        const width = { B19001: 17, B08201: 6, B08202: 5, B03002: 21, C17002: 8, C16002: 14, B15002: 35, B23025: 7, B01001: 49 }[v.split('_')[0]] ?? 10
-        const e = line === 1 ? tableSum(width) : est
-        return String(v.endsWith('M') ? Math.round(e * 0.3) : e)
-      }).concat([g.slice(0, 2), g.slice(2, 5), g.slice(5, 11), g.slice(11)])
-    })]
-  } else {
-    const mine = blocks.filter((b) => b.startsWith(state + county))
-    body = [[...vars, 'state', 'county', 'tract', 'block'], ...mine.map((b) => {
-      const h = hash(b) % 5
-      // H9: 002..008 sizes, 001 = sum; P1/P18/H1 simple.
-      return vars.map((v) => {
-        if (v === 'H9_001N') return String(7 * h)
-        if (/^H9_00[2-8]N$/.test(v)) return String(h)
-        if (v === 'P1_001N') return String(3 * h)
-        if (v === 'P18_001N') return String(h % 2)
-        if (v === 'H1_001N') return String(8 * h)
-        return String(h)
-      }).concat([b.slice(0, 2), b.slice(2, 5), b.slice(5, 11), b.slice(11)])
-    })]
-  }
-  await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
-})
+const census = await fakeCensus(page)
 
 await page.goto('http://localhost:5199/')
 await page.waitForFunction(() => window.__pipeline && window.__app?.engine === 'ready', null, { timeout: 120000 })
@@ -75,8 +27,8 @@ const geo = await page.evaluate(async (b64) => {
   const ov = await window.__pipeline.findOverlaps()
   return { g, s: { count: s.count, bbox: s.bbox }, blocks: ids.map((r) => String(r.geoid)), overlaps: ov.length }
 }, b64)
-blocks = geo.blocks
-bgs = [...new Set(blocks.map((b) => b.slice(0, 12)))]
+census.setBlocks(geo.blocks)
+const bgs = [...new Set(geo.blocks.map((b) => b.slice(0, 12)))]
 console.log('geography', geo.g.counties.map((c) => c.name), geo.g.blocks, 'blocks,', geo.g.blocksInZones, 'in zones,', bgs.length, 'BGs, overlaps', geo.overlaps)
 
 async function runWith(options, ids) {
@@ -88,6 +40,21 @@ async function runWith(options, ids) {
     const sums = (await window.__db.query(`SELECT ${cols.filter((c) => !['TAZID', 'geom', '_zid'].includes(c)).map((c) => `sum("${c}")::DOUBLE AS "${c}", min("${c}")::DOUBLE AS "min_${c}", max("${c}")::DOUBLE AS "max_${c}", bool_and("${c}" = round("${c}")) AS "int_${c}"`).join(', ')} FROM result`))[0]
     return { res, cols, sums }
   }, { options, ids, key: FAKE_KEY })
+}
+
+
+// The builder's preview must give the same numbers as a full run for its three zones.
+async function previewMatches(allocation, defId) {
+  return page.evaluate(async ({ allocation, defId, key }) => {
+    const def = window.__catalog.CATALOG.find((d) => d.id === defId)
+    const lines = [...new Set(def.columns.flatMap((c) => c.terms.map((t) => t.v)))]
+    const pv = await window.__pipeline.previewDef({ def, lines, key, geoKey: 't1', bbox: window.__s.bbox, year: 2024, idField: 'TAZID', allocation })
+    const zids = pv.zones.map((z) => z.zid).join(',')
+    const full = await window.__db.query(`SELECT _zid, ${def.columns.map((c) => `"${c.name}"::DOUBLE AS "${c.name}"`).join(', ')} FROM result WHERE _zid IN (${zids})`)
+    const byZ = new Map(full.map((r) => [Number(r._zid), r]))
+    const diffs = pv.zones.flatMap((z) => def.columns.map((c, i) => Math.abs(z.values[i] - Number(byZ.get(z.zid)?.[c.name] ?? NaN))))
+    return { n: pv.zones.length, maxDiff: Math.max(...diffs), source: pv.source, sample: pv.zones[0] }
+  }, { allocation, defId, key: FAKE_KEY })
 }
 
 const ALL = ['pop', 'gq', 'hh', 'du', 'hhsize', 'inc', 'veh', 'minority', 'lowinc', 'unemp', 'ejdemog', 'stu', 'privsch', 'college']
@@ -125,6 +92,8 @@ const incB = b.res.columns.find((c) => c.name === 'INC_14999')
 check(incB && incB.zones > 0 && incB.zones <= incB.region * 1.001, `area INC_14999 zones ${incB?.zones.toFixed(0)} of region ${incB?.region.toFixed(0)}`)
 check(Math.abs(incB.zones - incQa.zones) / incQa.zones < 0.25, `area vs block within 25% (${incB.zones.toFixed(0)} vs ${incQa.zones.toFixed(0)})`)
 check(b.res.parts.every((p) => p.zonesOk === p.zones), 'parts add up under area weighting')
+const pvB = await previewMatches('area', 'inc')
+check(pvB.n === 3 && pvB.maxDiff < 1e-6, `area preview equals the run for ${pvB.n} zones (max diff ${pvB.maxDiff}; ${pvB.source})`)
 
 // 4. Integerize keeps totals.
 const c = await runWith({ allocation: 'block', moe: false, integerize: true, pep: false }, ['inc', 'hh'])
@@ -132,6 +101,11 @@ const c0 = await runWith({ allocation: 'block', moe: false, integerize: false, p
 for (const n of ['INC_14999', 'INC_49999', 'INC_50000']) {
   check(c.sums[`int_${n}`] === true && Math.abs(c.sums[n] - Math.round(c0.sums[n])) < 1e-6, `${n} integerized, total ${c.sums[n]} = round(${c0.sums[n].toFixed(2)})`)
 }
+
+const pvA = await previewMatches('block', 'inc')
+check(pvA.n === 3 && pvA.maxDiff < 1e-6, `block preview equals the run for ${pvA.n} zones (max diff ${pvA.maxDiff}; ${pvA.source})`)
+const pvH = await previewMatches('block', 'hh')
+check(pvH.n === 3 && pvH.maxDiff < 1e-6, `Decennial preview equals the run (max diff ${pvH.maxDiff})`)
 
 // 5. Export: xlsx + parent rollup + extras in the dictionary.
 const ex = await page.evaluate(async (key) => {

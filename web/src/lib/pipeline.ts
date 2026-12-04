@@ -223,6 +223,120 @@ export async function findOverlaps(): Promise<Overlap[]> {
   return rows.map((r) => ({ a: num(r.a), b: num(r.b), km2: num(r.km2) }))
 }
 
+// ---------------------------------------------------------------- Shares of block groups
+
+/**
+ * How each block group's estimates are shared among zones: table `<p>zb (_zid, bg, s_<weight>)`, plus the block and
+ * block-group weights it came from. Block-weighted uses 2020 block weights (households from `decTable` when it has
+ * H9_001N, else housing units); area-weighted intersects zones with `bg_poly`.
+ */
+async function buildShares(p: string, decTable: string, hasDecHh: boolean, area: boolean, zids?: number[]) {
+  const weightExpr: Record<Weight, string> = {
+    households: hasDecHh ? 'coalesce(d."H9_001N", 0)' : 'b.hu',
+    population: 'b.pop',
+    housing: 'b.hu',
+    area: 'b.aland',
+  }
+  const only = zids?.length ? `IN (${zids.join(',')})` : ''
+  if (area) {
+    await exec(`CREATE OR REPLACE TABLE ${p}zb AS
+      WITH zz AS (SELECT _zid, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM zones ${only ? `WHERE _zid ${only}` : ''}),
+           pp AS (SELECT bg, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM bg_poly),
+           x AS (SELECT z._zid, p.bg, ST_Area(ST_Intersection(z.g, p.g)) / nullif(ST_Area(p.g), 0) AS s
+                 FROM zz z JOIN pp p ON ST_Intersects(z.g, p.g))
+      SELECT _zid, bg, ${WEIGHTS.map((w) => `s AS s_${w}`).join(', ')} FROM x WHERE s > 0`)
+    return
+  }
+  await exec(`CREATE OR REPLACE TABLE ${p}block_w AS
+    SELECT b.geoid, b.bg, b._zid, ${WEIGHTS.map((w) => `${weightExpr[w]}::DOUBLE AS w_${w}`).join(', ')}
+    FROM blocks b LEFT JOIN ${decTable} d ON d.geoid = b.geoid`)
+  await exec(`CREATE OR REPLACE TABLE ${p}bg_w AS SELECT bg, ${WEIGHTS.map((w) => `sum(w_${w}) AS w_${w}`).join(', ')} FROM ${p}block_w GROUP BY bg`)
+  await exec(`CREATE OR REPLACE TABLE ${p}zb AS
+    SELECT bw._zid, bw.bg, ${WEIGHTS.map((w) => `coalesce(sum(bw.w_${w}) / nullif(any_value(gw.w_${w}), 0), 0) AS s_${w}`).join(', ')}
+    FROM ${p}block_w bw JOIN ${p}bg_w gw ON gw.bg = bw.bg WHERE bw._zid ${only || 'IS NOT NULL'} GROUP BY bw._zid, bw.bg`)
+}
+
+// ---------------------------------------------------------------- Builder preview
+
+export interface PreviewInput {
+  def: VariableDef
+  /** Every line of the table, fetched once so recipe changes only re-sum. */
+  lines: string[]
+  key: string
+  geoKey: string
+  bbox: RunInput['bbox']
+  year: number
+  idField: string
+  allocation: RunOptions['allocation']
+  /** Zones to show; by default the three most populous. */
+  zids?: number[]
+}
+
+export interface PreviewResult {
+  zones: { zid: number; id: string; values: number[] }[]
+  source: string
+}
+
+const previewCache = new Map<string, string>()
+let previewSeq = 0
+
+/**
+ * A variable's values in a few zones, computed the way a run would (same allocation and weights), but fetching only
+ * the counties those zones touch. Responses are cached, so the full run reuses them.
+ */
+export async function previewDef(input: PreviewInput): Promise<PreviewResult> {
+  const { def, key } = input
+  const g = await prepareGeography(input.geoKey, input.bbox)
+  const zids = input.zids?.length
+    ? input.zids
+    : (await query(`SELECT _zid FROM zone_stats ORDER BY pop DESC, _zid LIMIT 3`)).map((r) => num(r._zid))
+  if (!zids.length) return { zones: [], source: '' }
+  const c5 = new Set((await query(`SELECT DISTINCT county5 FROM blocks WHERE _zid IN (${zids.join(',')})`)).map((r) => String(r.county5)))
+  const counties = g.counties.filter((c) => c5.has(c.state + c.county))
+  const acs = def.dataset === 'acs5'
+  const vintage = acs ? Math.min(input.year, await latestAcsYear(input.year)) : 2020
+  const lines = [...new Set([...input.lines, ...def.columns.flatMap((c) => c.terms.map((t) => t.v))])]
+  const cacheKey = `${input.geoKey}|${def.dataset}|${vintage}|${counties.map((c) => c.state + c.county).join(',')}|${lines.join(',')}`
+  let table = previewCache.get(cacheKey)
+  if (!table) {
+    table = `pv_${def.dataset}_${++previewSeq}`
+    const recs = await fetchSmallArea(acs ? acsPath(vintage) : DEC_PATH, acs ? 'block group' : 'block', lines, counties, key)
+    await tableFromRecords(table, acs ? 'bg' : 'geoid', recs, lines)
+    previewCache.set(cacheKey, table)
+  }
+  const names = await query(`SELECT _zid, ${q(input.idField)}::VARCHAR AS id FROM zones WHERE _zid IN (${zids.join(',')})`)
+  const idOf = new Map(names.map((r) => [num(r._zid), String(r.id)]))
+  let rows: Row[]
+  if (acs) {
+    const area = input.allocation === 'area'
+    let hasHh = false
+    if (area) await prepareBlockGroups(input.geoKey, g.counties)
+    else if (def.weight === 'households') {
+      const hhKey = `${input.geoKey}|hh|${counties.map((c) => c.state + c.county).join(',')}`
+      let hh = previewCache.get(hhKey)
+      if (!hh) {
+        hh = `pv_hh_${++previewSeq}`
+        await tableFromRecords(hh, 'geoid', await fetchSmallArea(DEC_PATH, 'block', ['H9_001N'], counties, key), ['H9_001N'])
+        previewCache.set(hhKey, hh)
+      }
+      await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT * FROM ${hh}`)
+      hasHh = true
+    }
+    if (!hasHh) await exec(`CREATE OR REPLACE VIEW pv_dec AS SELECT ''::VARCHAR AS geoid WHERE false`)
+    await buildShares('pv_', 'pv_dec', hasHh, area, zids)
+    rows = await query(`SELECT zb._zid${def.columns.map((c, i) => `, sum(zb.s_${def.weight} * ${termSql('a', c)})::DOUBLE AS c${i}`).join('')}
+      FROM pv_zb zb JOIN ${table} a ON a.bg = zb.bg GROUP BY zb._zid`)
+  } else {
+    rows = await query(`SELECT b._zid${def.columns.map((c, i) => `, sum(${termSql('d', c)})::DOUBLE AS c${i}`).join('')}
+      FROM blocks b JOIN ${table} d ON d.geoid = b.geoid WHERE b._zid IN (${zids.join(',')}) GROUP BY b._zid`)
+  }
+  const byZ = new Map(rows.map((r) => [num(r._zid), r]))
+  return {
+    zones: zids.map((z) => ({ zid: z, id: idOf.get(z) ?? String(z), values: def.columns.map((_, i) => num(byZ.get(z)?.[`c${i}`])) })),
+    source: acs ? `ACS ${vintage - 4}–${vintage}, ${input.allocation === 'area' ? 'area-weighted' : `split by ${def.weight}`}` : '2020 Census blocks',
+  }
+}
+
 // ---------------------------------------------------------------- Run
 
 export async function run(input: RunInput, progress: Progress = () => {}): Promise<RunResult> {
@@ -314,29 +428,8 @@ export async function run(input: RunInput, progress: Progress = () => {}): Promi
   // 4. How each block group's estimates are shared among zones: s_<weight> per (zone, block group).
   const hasDecHh = (await query(`DESCRIBE dec_wide`)).some((r) => r.column_name === 'H9_001N')
   if (needHh && !hasDecHh) notes.push('Households weights fell back to 2020 housing units.')
-  const weightExpr: Record<Weight, string> = {
-    households: hasDecHh ? 'coalesce(d."H9_001N", 0)' : 'b.hu',
-    population: 'b.pop',
-    housing: 'b.hu',
-    area: 'b.aland',
-  }
-  await exec(`CREATE OR REPLACE TABLE block_w AS
-    SELECT b.geoid, b.bg, b._zid, ${WEIGHTS.map((w) => `${weightExpr[w]}::DOUBLE AS w_${w}`).join(', ')}
-    FROM blocks b LEFT JOIN dec_wide d ON d.geoid = b.geoid`)
-  await exec(`CREATE OR REPLACE TABLE bg_w AS SELECT bg, ${WEIGHTS.map((w) => `sum(w_${w}) AS w_${w}`).join(', ')} FROM block_w GROUP BY bg`)
-  if (area) {
-    progress('Overlaying zones on block groups')
-    await exec(`CREATE OR REPLACE TABLE zb AS
-      WITH zz AS (SELECT _zid, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM zones),
-           pp AS (SELECT bg, ST_MakeValid(ST_ReducePrecision(geom, 1e-6)) AS g FROM bg_poly),
-           x AS (SELECT z._zid, p.bg, ST_Area(ST_Intersection(z.g, p.g)) / nullif(ST_Area(p.g), 0) AS s
-                 FROM zz z JOIN pp p ON ST_Intersects(z.g, p.g))
-      SELECT _zid, bg, ${WEIGHTS.map((w) => `s AS s_${w}`).join(', ')} FROM x WHERE s > 0`)
-  } else {
-    await exec(`CREATE OR REPLACE TABLE zb AS
-      SELECT bw._zid, bw.bg, ${WEIGHTS.map((w) => `coalesce(sum(bw.w_${w}) / nullif(any_value(gw.w_${w}), 0), 0) AS s_${w}`).join(', ')}
-      FROM block_w bw JOIN bg_w gw ON gw.bg = bw.bg WHERE bw._zid IS NOT NULL GROUP BY bw._zid, bw.bg`)
-  }
+  if (area) progress('Overlaying zones on block groups')
+  await buildShares('', 'dec_wide', hasDecHh, area)
 
   // 5. Block-level sources (Decennial, TIGERweb): one value per block, summed by internal point.
   const blockCols: { c: OutColumn; d: VariableDef; sql: string }[] = []

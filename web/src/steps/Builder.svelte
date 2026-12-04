@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
-  import { app } from '../lib/state.svelte'
+  import { app, fmtNum } from '../lib/state.svelte'
+  import { previewDef, type PreviewResult } from '../lib/pipeline'
   import { acsPath, DEC_PATH, groupVariables, listGroups, type CensusGroup } from '../lib/census'
   import { binValues, buildColumns, buildDef, defaultRules, isComplete, parseTable, type ParsedTable } from '../lib/builder'
-  import type { DimRule, VariableDef, Weight } from '../lib/types'
+  import type { DimRule, ExtraLines, VariableDef, Weight } from '../lib/types'
 
   const editing = app.editing
   type Ds = 'acs5' | 'dec2020'
@@ -24,6 +25,14 @@
   let names = $state<Record<string, string>>({})
   let shares = $state(!!editing?.shares)
   let moe = $state(!!editing?.moe)
+  let extra = $state<ExtraLines[]>([])
+
+  // Manual groups: a value picked (by click or keyboard) waits for a group to move into; drag works too.
+  let moving = $state<{ dim: number; value: string } | null>(null)
+  let dropTarget = $state<string | null>(null)
+
+  // "Add column" editor
+  let adding = $state<{ index: number | null; name: string; label: string; lines: string[]; q: string } | null>(null)
 
   const OFTEN: Record<Ds, [string, string][]> = {
     acs5: [
@@ -88,6 +97,7 @@
         prefix = r.prefix
         total = !!r.total
         names = { ...(r.names ?? {}) }
+        extra = (r.extra ?? []).map((x) => ({ ...x, lines: [...x.lines] }))
         weight = r.weight ?? from!.weight
         label = from!.label
         shares = !!(r.shares ?? from!.shares)
@@ -95,6 +105,7 @@
       } else {
         rules = defaultRules(t)
         names = {}
+        extra = []
         total = false
         prefix = from ? (from.columns[0]?.name.split('_')[0] ?? name) : name
         label = from?.label ?? t.concept
@@ -166,9 +177,36 @@
   }
 
   const recipe = $derived(
-    table ? { dataset, table: table.table, rules, prefix, total, names, weight: dataset === 'acs5' ? weight : undefined, shares, moe: dataset === 'acs5' && moe } : null,
+    table
+      ? { dataset, table: table.table, rules, prefix, total, names, weight: dataset === 'acs5' ? weight : undefined, shares, moe: dataset === 'acs5' && moe, extra }
+      : null,
   )
   const generated = $derived(table && recipe ? buildColumns(table, { ...recipe, names: {} }) : [])
+  /** Index where hand-added columns start in the output list. */
+  const extraStart = $derived(table && recipe ? buildColumns(table, { ...recipe, extra: [] }).length : 0)
+
+  // ---- Add column
+  const leafLabel = (path: string[]) => path.filter(Boolean).join(' · ') || 'Total'
+  const leafOptions = $derived.by(() => {
+    if (!table || !adding) return []
+    const words = adding.q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return table.leaves.filter((l) => words.every((w) => `${l.v} ${leafLabel(l.path)}`.toLowerCase().includes(w)))
+  })
+  function startAdd(index: number | null = null) {
+    const x = index == null ? null : extra[index]
+    adding = { index, name: x?.name ?? `${prefix || table?.table}_X${extra.length + 1}`, label: x?.label ?? '', lines: [...(x?.lines ?? [])], q: '' }
+  }
+  function saveAdd() {
+    if (!adding || !adding.lines.length) return
+    const x = { name: adding.name.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_'), label: adding.label.trim() || adding.name, lines: adding.lines }
+    extra = adding.index == null ? [...extra, x] : extra.map((e, i) => (i === adding!.index ? x : e))
+    adding = null
+  }
+  function toggleLine(v: string) {
+    if (!adding) return
+    adding.lines = adding.lines.includes(v) ? adding.lines.filter((x) => x !== v) : [...adding.lines, v]
+  }
+
   const columns = $derived(table && recipe ? buildColumns(table, recipe) : [])
   const complete = $derived(table ? isComplete(table, rules) : false)
   const usedLeaves = $derived(new Set(columns.flatMap((c) => c.terms.map((t) => t.v))))
@@ -202,6 +240,43 @@
     app.editing = null
     app.step = 'variables'
   }
+
+  // ---- Preview: the three most populous zones, computed like a run (debounced)
+  let preview = $state<PreviewResult | null>(null)
+  let previewBusy = $state(false)
+  let previewErr = $state('')
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  let previewSeq = 0
+  const previewSig = $derived(table ? JSON.stringify([dataset, table.table, weight, app.options.allocation, app.year, columns.map((c) => [c.name, c.terms])]) : '')
+  $effect(() => {
+    const sig = previewSig
+    clearTimeout(previewTimer)
+    if (!sig || !table || !columns.length || !app.hasKey || !app.zones) return
+    previewTimer = setTimeout(async () => {
+      const seq = ++previewSeq
+      previewBusy = true
+      previewErr = ''
+      try {
+        const def = { id: 'preview', label, group: '', dataset, table: table!.table, weight: dataset === 'acs5' ? weight : 'population', columns: $state.snapshot(columns) } as VariableDef
+        const res = await previewDef({
+          def,
+          lines: [...table!.leaves.map((l) => l.v), ...(table!.total ? [table!.total] : [])],
+          key: app.key.trim(),
+          geoKey: app.geoKey,
+          bbox: app.zones!.bbox,
+          year: app.year,
+          idField: app.idField,
+          allocation: app.options.allocation,
+        })
+        if (seq === previewSeq) preview = res
+      } catch (e) {
+        if (seq === previewSeq) previewErr = String((e as Error)?.message ?? e)
+      } finally {
+        if (seq === previewSeq) previewBusy = false
+      }
+    }, 600)
+  })
+  onDestroy(() => clearTimeout(previewTimer))
 </script>
 
 <div class="wrap">
@@ -281,30 +356,56 @@
                 {#if mis.length}<div class="alert warn"><Icon name="alert" />Break {mis.join(', ')} falls inside a Census category; that category stays in the lower group.</div>{/if}
               {:else if r.mode === 'manual'}
                 {@const gs = r.groups ?? []}
-                <p class="hint">Name each group and choose where every value goes. Values in no group are left out.</p>
-                <div class="mgroups">
-                  {#each gs as g, k (k)}
-                    <div class="mg" data-bin={k % 2}>
+                {@const left = d.values.filter((v) => groupOf(r, v) < 0)}
+                <p class="hint">Drag values between groups, or click a value and then <b>Move here</b>. Values left out are not counted.</p>
+                <div class="mboard">
+                  {#each [...gs.map((g, k) => ({ k, g })), { k: -1, g: { name: 'Left out', values: left } }] as { k, g } (k)}
+                    {@const tid = `${i}:${k}`}
+                    <div
+                      class="mcol"
+                      class:out={k < 0}
+                      class:over={dropTarget === tid}
+                      data-bin={k < 0 ? '' : k % 2}
+                      role="group"
+                      aria-label={k < 0 ? 'Left out' : `Group ${g.name}`}
+                      ondragover={(e) => { e.preventDefault(); dropTarget = tid }}
+                      ondragleave={() => dropTarget === tid && (dropTarget = null)}
+                      ondrop={(e) => {
+                        e.preventDefault()
+                        const v = e.dataTransfer?.getData('text/plain')
+                        dropTarget = null
+                        if (v != null && d.values.includes(v)) moveValue(i, v, k)
+                        moving = null
+                      }}
+                    >
                       <div class="mgh">
-                        <input class="input sm" value={g.name} aria-label="Group name" onchange={(e) => renameGroup(i, k, e.currentTarget.value)} />
+                        {#if k < 0}
+                          <span class="mlo">Left out</span>
+                        {:else}
+                          <input class="input sm" value={g.name} aria-label="Group name" onchange={(e) => renameGroup(i, k, e.currentTarget.value)} />
+                        {/if}
                         <span class="mono n">{g.values.length}</span>
-                        <button class="mini" type="button" aria-label="Remove group {g.name}" onclick={() => removeGroup(i, k)}><Icon name="x" size={13} /></button>
+                        {#if k >= 0}<button class="mini" type="button" aria-label="Remove group {g.name}" onclick={() => removeGroup(i, k)}><Icon name="x" size={13} /></button>{/if}
+                      </div>
+                      {#if moving && moving.dim === i && groupOf(r, moving.value) !== k}
+                        <button class="btn sm movehere" type="button" onclick={() => { moveValue(i, moving!.value, k); moving = null }}>Move “{moving.value}” here</button>
+                      {/if}
+                      <div class="chips">
+                        {#each g.values as v (v)}
+                          <button
+                            type="button"
+                            class="chip"
+                            draggable="true"
+                            aria-pressed={moving?.dim === i && moving.value === v}
+                            ondragstart={(e) => { e.dataTransfer?.setData('text/plain', v); moving = null }}
+                            onclick={() => (moving = moving?.dim === i && moving.value === v ? null : { dim: i, value: v })}
+                          >{v || '(none)'}</button>
+                        {/each}
+                        {#if !g.values.length}<span class="empty-col">Drop values here</span>{/if}
                       </div>
                     </div>
                   {/each}
-                  <button class="btn sm ghost" type="button" onclick={() => addGroup(i)}><Icon name="plus" size={13} />Add group</button>
-                </div>
-                <div class="mvals">
-                  {#each d.values as v}
-                    {@const gi = groupOf(r, v)}
-                    <label class="mv" class:none={gi < 0} data-bin={gi < 0 ? '' : gi % 2}>
-                      <span>{v || '(none)'}</span>
-                      <select class="select sm" value={gi} onchange={(e) => moveValue(i, v, Number(e.currentTarget.value))} aria-label="Group for {v}">
-                        <option value={-1}>Left out</option>
-                        {#each gs as g, k}<option value={k}>{g.name}</option>{/each}
-                      </select>
-                    </label>
-                  {/each}
+                  <button class="btn sm ghost addg" type="button" onclick={() => addGroup(i)}><Icon name="plus" size={13} />Add group</button>
                 </div>
               {:else if r.mode === 'pick'}
                 <div class="vals">
@@ -323,11 +424,27 @@
         </section>
 
         <section class="out card">
-          <div class="oh"><h2>Output columns · {columns.length}</h2></div>
+          <div class="oh"><h2>Output columns · {columns.length}</h2><button class="btn sm ghost" type="button" onclick={() => startAdd()}><Icon name="plus" size={13} />Add column</button></div>
           <div class="ol scroll">
             {#each columns as c, k (k)}
               {@const gen = generated[k]?.name ?? c.name}
-              <div class="orow">
+              {@const xi = k - extraStart}
+              <div class="orow" class:added={xi >= 0}>
+                {#if xi >= 0}
+                  <input
+                    class="input sm mono"
+                    class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
+                    value={c.name}
+                    aria-label="Column name for {c.label}"
+                    onchange={(e) => (extra = extra.map((x, j) => (j === xi ? { ...x, name: e.currentTarget.value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') } : x)))}
+                  />
+                  <span class="ol-l">{c.label}<span class="badge">added</span></span>
+                  <span class="ol-x">
+                    <span class="mono ol-t" title={c.terms.map((t) => t.v).join(' + ')}>{c.terms.length} line{c.terms.length > 1 ? 's' : ''}</span>
+                    <button class="mini" type="button" aria-label="Edit {c.name}" onclick={() => startAdd(xi)}><Icon name="edit" size={13} /></button>
+                    <button class="mini" type="button" aria-label="Remove {c.name}" onclick={() => (extra = extra.filter((_, j) => j !== xi))}><Icon name="trash" size={13} /></button>
+                  </span>
+                {:else}
                 <input
                   class="input sm mono"
                   class:bad={dupNames.includes(c.name) || clash.includes(c.name)}
@@ -340,11 +457,36 @@
                 />
                 <span class="ol-l">{c.label}</span>
                 <span class="mono ol-t" title={c.terms.map((t) => t.v).join(' + ')}>{c.terms.length} line{c.terms.length > 1 ? 's' : ''}</span>
+                {/if}
               </div>
             {/each}
           </div>
+          {#if adding}
+            <div class="adder">
+              <div class="adh">
+                <label class="fld">Column name<input class="input sm mono" bind:value={adding.name} /></label>
+                <label class="fld grow">Label<input class="input sm" bind:value={adding.label} placeholder="e.g. Under $25,000" /></label>
+              </div>
+              <label class="search sm">
+                <Icon name="search" size={14} />
+                <input placeholder="Filter lines" bind:value={adding.q} aria-label="Filter table lines" />
+                <span class="mono meta">{adding.lines.length} picked</span>
+              </label>
+              <div class="lines scroll">
+                {#each leafOptions as l (l.v)}
+                  <label class="line"><input class="check" type="checkbox" checked={adding.lines.includes(l.v)} onchange={() => toggleLine(l.v)} /><span>{leafLabel(l.path)}</span><span class="mono">{l.v}</span></label>
+                {/each}
+              </div>
+              <div class="ada">
+                <button class="btn sm ghost" type="button" onclick={() => (adding = null)}>Cancel</button>
+                <button class="btn sm primary" type="button" disabled={!adding.lines.length || !adding.name.trim()} onclick={saveAdd}>{adding.index == null ? 'Add column' : 'Save column'}</button>
+              </div>
+            </div>
+          {/if}
           <div class="ofoot">
-            {#if complete && !total}
+            {#if extra.length}
+              <span class="warn"><Icon name="info" size={15} /></span><span>Added columns reuse lines from the others, so the parts-add-up check is off for this variable.</span>
+            {:else if complete && !total}
               <span class="ok"><Icon name="check" size={15} /></span><span>Every line is used once. Columns add up to <span class="mono">{table.total}</span>, and the run checks it per zone.</span>
             {:else if !complete}
               <span class="warn"><Icon name="info" size={15} /></span><span>{usedLeaves.size} of {table.leaves.length} lines used: some values are left out, so columns are a subset of the total.</span>
@@ -354,6 +496,32 @@
           </div>
           {#if dupNames.length}<div class="alert bad"><Icon name="alert" />Repeated names: {[...new Set(dupNames)].join(', ')}</div>{/if}
           {#if clash.length}<div class="alert warn"><Icon name="alert" />Already used by another selected variable: {clash.join(', ')}</div>{/if}
+        </section>
+
+        <section class="out card prev">
+          <div class="oh">
+            <h2>Preview · {preview?.zones.length || 3} zones</h2>
+            <span class="pmeta">{#if previewBusy}<span class="spin"></span>{/if}{preview?.source ?? ''}</span>
+          </div>
+          {#if !app.hasKey}
+            <p class="pnote">Add a Census key on Year & sources to preview real values for your zones.</p>
+          {:else if previewErr}
+            <div class="alert bad"><Icon name="alert" />{previewErr}</div>
+          {:else if preview && preview.zones.length}
+            <div class="tw scroll">
+              <table>
+                <thead><tr><th>{app.idField}</th>{#each columns as c}<th class="num">{c.name}</th>{/each}</tr></thead>
+                <tbody>
+                  {#each preview.zones as z (z.zid)}
+                    <tr><td class="mono">{z.id}</td>{#each columns as _, i}<td class="num">{fmtNum(z.values[i] ?? 0)}</td>{/each}</tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+            <p class="pnote">The three most populous zones, allocated the way the run will do it. Only their counties are fetched.</p>
+          {:else}
+            <p class="pnote">{previewBusy ? 'Fetching the table for these zones…' : 'Waiting for the zones’ blocks…'}</p>
+          {/if}
         </section>
       {:else if !loading && !err}
         <div class="placeholder card">
@@ -404,19 +572,161 @@
 </div>
 
 <style>
-  .mgroups {
+  .mboard {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
+    gap: 10px;
+    align-items: flex-start;
   }
-  .mg {
+  .mcol {
+    flex: 1 1 200px;
+    max-width: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
     border: 1px solid var(--line2);
-    border-radius: 9px;
+    border-radius: 10px;
+    transition: border-color 0.1s, background 0.1s;
+  }
+  .mcol[data-bin='1'] {
+    background: var(--accent-soft);
+  }
+  .mcol.out {
+    border-style: dashed;
+    opacity: 0.85;
+  }
+  .mcol.over {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .mlo {
+    flex: 1;
+    font-size: 12.5px;
+    color: var(--muted2);
+    padding-left: 4px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-height: 26px;
+  }
+  .chip {
+    padding: 4px 9px;
+    border: 1px solid var(--line3);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+    cursor: grab;
+  }
+  .chip[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .empty-col {
+    font-size: 11.5px;
+    color: var(--faint);
     padding: 4px;
   }
-  .mg[data-bin='1'] {
-    background: var(--accent-soft);
+  .movehere {
+    border-style: dashed;
+  }
+  .addg {
+    align-self: center;
+  }
+  .orow.added {
+    grid-template-columns: 180px minmax(0, 1fr) auto;
+  }
+  .ol-x {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ol-x .ol-t {
+    margin-right: 6px;
+  }
+  .orow.added .ol-l {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .adder {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .adh {
+    display: flex;
+    gap: 10px;
+  }
+  .adh .grow {
+    flex: 1;
+  }
+  .lines {
+    max-height: 220px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .line span:nth-of-type(1) {
+    flex: 1;
+  }
+  .line .mono {
+    font-size: 11px;
+    color: var(--faint);
+  }
+  .ada {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .prev table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .prev th,
+  .prev td {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .prev th {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted2);
+  }
+  .prev .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .pmeta {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .pnote {
+    margin: 0;
+    padding: 10px 16px 14px;
+    font-size: 12.5px;
+    color: var(--muted2);
   }
   .mgh {
     display: flex;
@@ -429,31 +739,6 @@
   .mgh .n {
     font-size: 11px;
     color: var(--faint);
-  }
-  .mvals {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 6px;
-  }
-  .mv {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 4px 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    font-size: 12.5px;
-  }
-  .mv[data-bin='1'] {
-    background: var(--accent-soft);
-  }
-  .mv.none {
-    opacity: 0.55;
-    border-style: dashed;
-  }
-  .mv .select {
-    max-width: 120px;
   }
   .writes {
     display: flex;
@@ -724,6 +1009,10 @@
     overflow: hidden;
   }
   .oh {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     padding: 12px 16px;
     border-bottom: 1px solid var(--line);
   }

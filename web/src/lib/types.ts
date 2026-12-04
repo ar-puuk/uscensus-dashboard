@@ -87,6 +87,15 @@ export interface BuilderRecipe {
   names?: Record<string, string>
   shares?: boolean
   moe?: boolean
+  /** Columns added by hand from chosen table lines, written after the generated ones. */
+  extra?: ExtraLines[]
+}
+
+export interface ExtraLines {
+  name: string
+  label: string
+  /** Leaf variable codes, e.g. B01001_020E. */
+  lines: string[]
 }
 
 /** How block-group (ACS) estimates reach zones. */
