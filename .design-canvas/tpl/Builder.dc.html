@@ -1,0 +1,86 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 24px 32px; background: #0D1014">
+<nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #8B93A0"><a href="Variables.dc.html" style="color: #A3AAB6; text-decoration: none">Variables</a>%%i:chev:14%%<span style="color: #ECEEF1">New custom variable</span></nav>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em">Build your own variable</h1>
+<p style="margin: 0; font-size: 13.5px; color: #8B93A0">Pick any table. Its dimensions are read from the Census labels, so the same controls work for age, vehicles, tenure, commute mode or anything else.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<div role="radiogroup" aria-label="Source" style="display: flex; padding: 3px; border: 1px solid #252A33; border-radius: 10px; background: #0B0D10">
+<button type="button" role="radio" aria-checked="true" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: #20252D; color: #ECEEF1; font: inherit; font-size: 12.5px; cursor: pointer">ACS 5-year</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Decennial</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">LODES</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">CTPP</button>
+</div>
+<label style="flex: 1 1 280px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid #FF9A4D; border-radius: 10px; background: #0B0D10; color: #7D8592">%%i:search:15%%<input type="search" aria-label="Find a table" value="B01001 · Sex by age" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #ECEEF1; font: inherit; font-size: 13px"><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">49 lines · block group</span></label>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #8B93A0">
+<span>Often used:</span>
+<button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer"><span style="font-family: 'Geist Mono', ui-monospace, monospace">B08201</span> Household size by vehicles</button>
+<button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer"><span style="font-family: 'Geist Mono', ui-monospace, monospace">B25044</span> Tenure by vehicles</button>
+<button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer"><span style="font-family: 'Geist Mono', ui-monospace, monospace">B08301</span> Commute mode</button>
+<button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer"><span style="font-family: 'Geist Mono', ui-monospace, monospace">B25024</span> Units in structure</button>
+</div>
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; align-items: start">
+<section aria-labelledby="lines-h" style="display: flex; flex-direction: column; border: 1px solid #1E232B; border-radius: 14px; background: #0F1216; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #1E232B">
+<h2 id="lines-h" style="flex: 1; margin: 0; font-size: 13.5px; font-weight: 600">Dimensions</h2>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">read from the table's labels</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #1E232B; background: #0B0D10">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="flex: 1 1 120px; font-size: 12.5px">Sex <span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">2 values</span></span><div role="radiogroup" style="display: flex; padding: 2px; border: 1px solid #252A33; border-radius: 8px; background: #0B0D10"><button type="button" role="radio" aria-checked="true" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: #20252D; color: #ECEEF1; font: inherit; font-size: 12px; cursor: pointer">Combine</button><button type="button" role="radio" aria-checked="false" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Keep</button><button type="button" role="radio" aria-checked="false" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Pick</button></div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span style="flex: 1 1 120px; font-size: 12.5px">Age <span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">23 values · ordered</span></span><div role="radiogroup" style="display: flex; padding: 2px; border: 1px solid #252A33; border-radius: 8px; background: #0B0D10"><button type="button" role="radio" aria-checked="true" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: #20252D; color: #ECEEF1; font: inherit; font-size: 12px; cursor: pointer">Breakpoints</button><button type="button" role="radio" aria-checked="false" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Keep</button><button type="button" role="radio" aria-checked="false" style="height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Manual</button></div></div>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #A3AAB6">Breakpoints<input type="text" value="5, 18, 65" style="flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px"></label>
+</div>
+<ul style="list-style: none; margin: 0; padding: 6px 0; max-height: 520px; overflow: auto">%%AGELINES%%</ul>
+<p style="margin: 0; padding: 10px 14px; border-top: 1px solid #1E232B; font-size: 11.5px; color: #7D8592">Each dimension can be combined, kept, binned or hand-grouped. Drag any line to move it between columns.</p>
+</section>
+<section aria-labelledby="cols-h" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px"><h2 id="cols-h" style="margin: 0; font-size: 13.5px; font-weight: 600">Output columns · 4</h2><button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">%%i:plus:13%%Add column</button></div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">%%AGECOLS%%</ul>
+<div style="display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; background: #10201A; font-size: 12.5px; color: #7FE0B0"><span style="color: #5BD49B">%%i:check:15%%</span><span style="flex: 1">Every line is used once. Columns add up to <span style="font-family: 'Geist Mono', ui-monospace, monospace">B01001_001</span>.</span></div>
+</section>
+</div>
+</main>
+<aside aria-label="Variable settings" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Name in your catalog
+<input type="text" value="Population by age (4 bands)" style="height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font: inherit; font-size: 13.5px"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Split block groups to blocks by
+<span style="position: relative; display: flex"><select style="width: 100%; height: 38px; padding: 0 34px 0 12px; appearance: none; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font: inherit; font-size: 13px"><option>Population · Decennial 2020</option><option>Households · Decennial 2020</option><option>Housing units · Decennial 2020</option><option>Land area</option></select><span style="position: absolute; right: 10px; top: 11px; color: #7D8592; pointer-events: none">%%i:chevd:15%%</span></span>
+<span style="font-size: 11.5px; color: #7D8592">Suggested from the table's universe: total population.</span></label>
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 4px">
+<legend style="padding: 0; margin-bottom: 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592">Write</legend>
+<label style="display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px"><input type="checkbox" checked="checked" style="width: 16px; height: 16px; margin: 0; accent-color: #FF9A4D">Counts</label>
+<label style="display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px"><input type="checkbox" style="width: 16px; height: 16px; margin: 0; accent-color: #FF9A4D">Shares of the table total</label>
+<label style="display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px"><input type="checkbox" style="width: 16px; height: 16px; margin: 0; accent-color: #FF9A4D">Margins of error</label>
+</fieldset>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Preview · 3 zones</h3>
+<div style="overflow-x: auto; border: 1px solid #1E232B; border-radius: 10px">
+<table style="width: 100%; border-collapse: collapse; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; white-space: nowrap">
+<thead><tr style="color: #7D8592"><th style="padding: 7px 10px; text-align: left; font-weight: 500">TAZID</th><th style="padding: 7px 8px; text-align: right; font-weight: 500">0_4</th><th style="padding: 7px 8px; text-align: right; font-weight: 500">5_17</th><th style="padding: 7px 8px; text-align: right; font-weight: 500">18_64</th><th style="padding: 7px 10px; text-align: right; font-weight: 500">65P</th></tr></thead>
+<tbody style="color: #C9CED6">
+<tr style="border-top: 1px solid #1A1E25"><td style="padding: 6px 10px">1041</td><td style="padding: 6px 8px; text-align: right">162</td><td style="padding: 6px 8px; text-align: right">441</td><td style="padding: 6px 8px; text-align: right">1,268</td><td style="padding: 6px 10px; text-align: right">247</td></tr>
+<tr style="border-top: 1px solid #1A1E25; background: #1A1510"><td style="padding: 6px 10px; color: #FFB37A">1043</td><td style="padding: 6px 8px; text-align: right">231</td><td style="padding: 6px 8px; text-align: right">598</td><td style="padding: 6px 8px; text-align: right">2,207</td><td style="padding: 6px 10px; text-align: right">366</td></tr>
+<tr style="border-top: 1px solid #1A1E25"><td style="padding: 6px 10px">1044</td><td style="padding: 6px 8px; text-align: right">21</td><td style="padding: 6px 8px; text-align: right">63</td><td style="padding: 6px 8px; text-align: right">262</td><td style="padding: 6px 10px; text-align: right">43</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8B93A0">Saved variables live in this browser and travel inside <span style="font-family: 'Geist Mono', ui-monospace, monospace">recipe.json</span>, so a colleague who opens your recipe gets them too.</p>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid #1E232B">
+<a href="Variables.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; color: #A3AAB6; font-size: 13.5px; text-decoration: none">Cancel</a>
+<span style="flex: 1"></span>
+<a href="Variables.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #FF9A4D; color: #1A0E04; font-size: 13.5px; font-weight: 600; text-decoration: none">%%i:plus:15%%Add 4 columns</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

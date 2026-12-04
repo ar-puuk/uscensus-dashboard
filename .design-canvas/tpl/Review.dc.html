@@ -1,0 +1,116 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; background: #0D1014">
+<div style="position: relative; flex: 1; min-height: 520px; overflow: hidden">
+<svg viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Choropleth of households per zone, six quantile classes" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<path d="%%LAKE%%" fill="#0E1824"/>
+<g stroke="#0D1014" stroke-width="0.6">%%CHORO%%</g>
+<path d="%%HW1%%" fill="none" stroke="#0D1014" stroke-opacity="0.7" stroke-width="2.5"/>
+<path d="%%HW2%%" fill="none" stroke="#0D1014" stroke-opacity="0.7" stroke-width="2.5"/>
+<circle cx="490" cy="370" r="6" fill="none" stroke="#FF9A4D" stroke-width="2"/>
+</svg>
+<div style="position: absolute; top: 16px; left: 16px; display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 10px; background: rgba(11, 13, 16, 0.92); color: #ECEEF1; font: inherit; font-size: 13px; cursor: pointer"><span style="color: #7D8592; font-size: 12px">Show</span>Households<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">HH</span>%%i:chevd:14%%</button>
+<div role="group" aria-label="Normalize" style="display: flex; padding: 3px; border: 1px solid #252A33; border-radius: 10px; background: rgba(11, 13, 16, 0.92)">
+<button type="button" aria-pressed="true" style="height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: #20252D; color: #ECEEF1; font: inherit; font-size: 12.5px; cursor: pointer">Count</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Per acre</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Share</button>
+</div>
+</div>
+<div style="position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; border: 1px solid #252A33; border-radius: 10px; overflow: hidden; background: rgba(11, 13, 16, 0.92)">
+<button type="button" aria-label="Zoom in" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-bottom: 1px solid #252A33; background: transparent; color: #A3AAB6; cursor: pointer">%%i:plus:15%%</button>
+<button type="button" aria-label="Zoom out" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-bottom: 1px solid #252A33; background: transparent; color: #A3AAB6; cursor: pointer">%%i:minus:15%%</button>
+<button type="button" aria-label="Fit to zones" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: transparent; color: #A3AAB6; cursor: pointer">%%i:fit:15%%</button>
+</div>
+<div style="position: absolute; left: 53%; top: 36%; width: 248px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid #2B313B; border-radius: 12px; background: rgba(11, 13, 16, 0.96); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5)">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 13px; font-weight: 600">Zone 1043</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">27 blocks · 2 BGs</span></div>
+<dl style="margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 12px">
+<dt style="color: #8B93A0">Households</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace; color: #FFC79B">1,284</dd>
+<dt style="color: #8B93A0">Population</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">3,402</dd>
+<dt style="color: #8B93A0">Income under $15k</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">118</dd>
+<dt style="color: #8B93A0">Total employment</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">2,117</dd>
+<dt style="color: #8B93A0">Public K–12 students</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">1,640</dd>
+</dl>
+</div>
+<div style="position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid #252A33; border-radius: 12px; background: rgba(11, 13, 16, 0.92)">
+<span style="font-size: 12px; color: #A3AAB6">Households per zone · quantiles</span>
+<div style="display: grid; grid-template-columns: repeat(6, 36px)">
+<span style="height: 10px; background: #13243a; border-radius: 3px 0 0 3px"></span><span style="height: 10px; background: #173a5e"></span><span style="height: 10px; background: #1d5689"></span><span style="height: 10px; background: #2f7bbf"></span><span style="height: 10px; background: #6aa9e0"></span><span style="height: 10px; background: #bcdcf7; border-radius: 0 3px 3px 0"></span>
+</div>
+<div style="display: flex; justify-content: space-between; width: 216px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 10.5px; color: #8B93A0"><span>0</span><span>210</span><span>480</span><span>760</span><span>1.1k</span><span>1.4k</span><span>2.9k</span></div>
+</div>
+</div>
+<section aria-label="Zone table" style="border-top: 1px solid #1E232B; background: #0F1216">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #1E232B">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500">%%i:table:15%%Zone table</span>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">520 rows × 57 columns</span>
+<span style="flex: 1"></span>
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">%%i:cmd:13%%SQL</button>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; white-space: nowrap">
+<thead><tr style="color: #7D8592"><th style="padding: 8px 16px; text-align: left; font-weight: 500">TAZID</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">TOTPOP</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">HH</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">HH_1</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">INC_14999</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">TOTAL_EMP</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">RETAIL</th><th style="padding: 8px 12px; text-align: right; font-weight: 500">SERVICES</th><th style="padding: 8px 16px; text-align: right; font-weight: 500">STU_PUB</th></tr></thead>
+<tbody style="color: #C9CED6">
+<tr style="border-top: 1px solid #1A1E25"><td style="padding: 7px 16px">1041</td><td style="padding: 7px 12px; text-align: right">2,118</td><td style="padding: 7px 12px; text-align: right">806</td><td style="padding: 7px 12px; text-align: right">221</td><td style="padding: 7px 12px; text-align: right">64</td><td style="padding: 7px 12px; text-align: right">344</td><td style="padding: 7px 12px; text-align: right">58</td><td style="padding: 7px 12px; text-align: right">149</td><td style="padding: 7px 16px; text-align: right">0</td></tr>
+<tr style="border-top: 1px solid #1A1E25"><td style="padding: 7px 16px">1042</td><td style="padding: 7px 12px; text-align: right">1,496</td><td style="padding: 7px 12px; text-align: right">602</td><td style="padding: 7px 12px; text-align: right">198</td><td style="padding: 7px 12px; text-align: right">71</td><td style="padding: 7px 12px; text-align: right">1,902</td><td style="padding: 7px 12px; text-align: right">640</td><td style="padding: 7px 12px; text-align: right">702</td><td style="padding: 7px 16px; text-align: right">0</td></tr>
+<tr style="border-top: 1px solid #1A1E25; background: #1A1510"><td style="padding: 7px 16px; color: #FFB37A">1043</td><td style="padding: 7px 12px; text-align: right">3,402</td><td style="padding: 7px 12px; text-align: right">1,284</td><td style="padding: 7px 12px; text-align: right">352</td><td style="padding: 7px 12px; text-align: right">118</td><td style="padding: 7px 12px; text-align: right">2,117</td><td style="padding: 7px 12px; text-align: right">212</td><td style="padding: 7px 12px; text-align: right">1,066</td><td style="padding: 7px 16px; text-align: right">1,640</td></tr>
+<tr style="border-top: 1px solid #1A1E25"><td style="padding: 7px 16px">1044</td><td style="padding: 7px 12px; text-align: right">389</td><td style="padding: 7px 12px; text-align: right">131</td><td style="padding: 7px 12px; text-align: right">30</td><td style="padding: 7px 12px; text-align: right">9</td><td style="padding: 7px 12px; text-align: right">5,806</td><td style="padding: 7px 12px; text-align: right">97</td><td style="padding: 7px 12px; text-align: right">1,610</td><td style="padding: 7px 16px; text-align: right">0</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+<aside aria-label="Quality checks" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Quality checks</h2>
+<p style="margin: 0; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #8B93A0">31,904 blocks → 520 zones · 6.8 s</p>
+</div>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Control totals</h3>
+<table style="width: 100%; border-collapse: collapse; font-size: 12.5px">
+<thead><tr style="color: #7D8592; font-size: 11.5px"><th style="padding: 6px 0; text-align: left; font-weight: 500">Variable</th><th style="padding: 6px 0; text-align: right; font-weight: 500">Zones</th><th style="padding: 6px 0; text-align: right; font-weight: 500">Source</th><th style="padding: 6px 0; text-align: right; font-weight: 500">Diff</th></tr></thead>
+<tbody style="font-family: 'Geist Mono', ui-monospace, monospace; color: #C9CED6">
+<tr style="border-top: 1px solid #1E232B"><td style="padding: 8px 0; font-family: Geist, ui-sans-serif, system-ui, sans-serif">Population</td><td style="padding: 8px 0; text-align: right">1,212,480</td><td style="padding: 8px 0; text-align: right">1,212,503</td><td style="padding: 8px 0; text-align: right; color: #7FE0B0">0.00%</td></tr>
+<tr style="border-top: 1px solid #1E232B"><td style="padding: 8px 0; font-family: Geist, ui-sans-serif, system-ui, sans-serif">Households</td><td style="padding: 8px 0; text-align: right">412,906</td><td style="padding: 8px 0; text-align: right">412,911</td><td style="padding: 8px 0; text-align: right; color: #7FE0B0">0.00%</td></tr>
+<tr style="border-top: 1px solid #1E232B"><td style="padding: 8px 0; font-family: Geist, ui-sans-serif, system-ui, sans-serif">Employment</td><td style="padding: 8px 0; text-align: right">688,120</td><td style="padding: 8px 0; text-align: right">691,402</td><td style="padding: 8px 0; text-align: right; color: #F2C14E">−0.47%</td></tr>
+<tr style="border-top: 1px solid #1E232B"><td style="padding: 8px 0; font-family: Geist, ui-sans-serif, system-ui, sans-serif">K–12 enrollment</td><td style="padding: 8px 0; text-align: right">214,880</td><td style="padding: 8px 0; text-align: right">214,880</td><td style="padding: 8px 0; text-align: right; color: #7FE0B0">0.00%</td></tr>
+</tbody>
+</table>
+<p style="margin: 0; font-size: 11.5px; color: #7D8592">Source = sum of blocks and schools in the 4 intersected counties.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Parts add up</h3>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 12.5px">
+<li style="display: flex; gap: 10px; align-items: center"><span style="color: #5BD49B">%%i:check:15%%</span><span style="flex: 1">HH_1 + … + HH_4 = HH</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #A3AAB6">520 / 520</span></li>
+<li style="display: flex; gap: 10px; align-items: center"><span style="color: #5BD49B">%%i:check:15%%</span><span style="flex: 1">Income groups = ACS households</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #A3AAB6">±0.1%</span></li>
+<li style="display: flex; gap: 10px; align-items: center"><span style="color: #5BD49B">%%i:check:15%%</span><span style="flex: 1">Sectors = TOTAL_EMP</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #A3AAB6">520 / 520</span></li>
+</ul>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Warnings · 2</h3>
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #1B1709; font-size: 12.5px; line-height: 1.5; color: #E9D7A1"><span style="color: #F2C14E; margin-top: 2px">%%i:alert:15%%</span><span style="display: flex; flex-direction: column; gap: 6px">3,282 jobs sit in blocks outside every zone, mostly along the county edge.<a href="#gaps" style="font-size: 12px">Show on map</a></span></div>
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #1B1709; font-size: 12.5px; line-height: 1.5; color: #E9D7A1"><span style="color: #F2C14E; margin-top: 2px">%%i:alert:15%%</span><span style="display: flex; flex-direction: column; gap: 6px">14 zones have jobs but no households and no population. Expected for industrial zones; check the list.<a href="#list" style="font-size: 12px">Open list</a></span></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Distribution · HH</h3>
+<svg viewBox="0 0 320 80" role="img" aria-label="Histogram of households per zone, right-skewed with most zones under 1,000" style="width: 100%; height: 80px">
+<g fill="#2f7bbf"><rect x="0" y="22" width="18" height="58" rx="2"/><rect x="21" y="8" width="18" height="72" rx="2"/><rect x="42" y="14" width="18" height="66" rx="2"/><rect x="63" y="26" width="18" height="54" rx="2"/><rect x="84" y="36" width="18" height="44" rx="2"/><rect x="105" y="45" width="18" height="35" rx="2"/><rect x="126" y="53" width="18" height="27" rx="2"/><rect x="147" y="60" width="18" height="20" rx="2"/><rect x="168" y="65" width="18" height="15" rx="2"/><rect x="189" y="69" width="18" height="11" rx="2"/><rect x="210" y="72" width="18" height="8" rx="2"/><rect x="231" y="74" width="18" height="6" rx="2"/><rect x="252" y="76" width="18" height="4" rx="2"/><rect x="273" y="77" width="18" height="3" rx="2"/><rect x="294" y="78" width="18" height="2" rx="2"/></g>
+<rect x="105" y="45" width="18" height="35" rx="2" fill="#FF9A4D"/>
+</svg>
+<div style="display: flex; justify-content: space-between; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 10.5px; color: #7D8592"><span>0</span><span>Zone 1043</span><span>2.9k</span></div>
+</section>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid #1E232B">
+<a href="Variables.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; color: #A3AAB6; font-size: 13.5px; text-decoration: none">Back</a>
+<span style="flex: 1"></span>
+<a href="Export.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #FF9A4D; color: #1A0E04; font-size: 13.5px; font-weight: 600; text-decoration: none">Export%%i:arrow:15%%</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

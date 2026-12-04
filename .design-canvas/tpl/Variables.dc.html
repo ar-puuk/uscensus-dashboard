@@ -1,0 +1,62 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 28px 32px; background: #0D1014">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em">Variables</h1>
+<p style="margin: 0; font-size: 13.5px; color: #8B93A0">A curated catalog of the inputs travel and land-use models ask for. Every row is just a definition (table, lines, grouping, weight): open one to change it, or build your own from any table.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<label style="flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 10px; background: #0B0D10; color: #7D8592">%%i:search:15%%<input type="search" aria-label="Search variables" placeholder="Search by name, field or table, e.g. B08201" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #ECEEF1; font: inherit; font-size: 13px"></label>
+<div role="radiogroup" aria-label="Preset" style="display: flex; flex-wrap: wrap; gap: 6px">
+<button type="button" role="radio" aria-checked="true" style="height: 34px; padding: 0 12px; border: 1px solid #FF9A4D; border-radius: 999px; background: #17120D; color: #FFC79B; font: inherit; font-size: 12.5px; cursor: pointer">Travel demand model</button>
+<button type="button" role="radio" aria-checked="false" style="height: 34px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Land use</button>
+<button type="button" role="radio" aria-checked="false" style="height: 34px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Equity screening</button>
+<button type="button" role="radio" aria-checked="false" style="height: 34px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 999px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Minimal</button>
+</div>
+<a href="Builder.dc.html" style="display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: #FF9A4D; color: #1A0E04; font-size: 12.5px; font-weight: 600; text-decoration: none">%%i:plus:14%%Custom variable</a>
+</div>
+<section aria-label="Variable catalog" style="flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid #1E232B; border-radius: 14px; background: #0F1216; overflow: hidden">
+<div style="display: grid; grid-template-columns: 20px minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr) 40px 32px; gap: 12px; padding: 10px 16px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #7D8592; background: #0B0D10">
+<span></span><span>Variable · field</span><span>Source table</span><span>Allocation weight</span><span style="text-align: right">Cols</span><span></span>
+</div>
+<div style="flex: 1; overflow: auto">%%CATALOG%%</div>
+</section>
+</main>
+<aside aria-label="Selection and naming" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Selection</h2>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; color: #A3AAB6"><span style="color: #ECEEF1; font-size: 22px; font-weight: 500">%%NSEL%%</span> columns</span>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px">%%BASKET%%</ul>
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Column naming</h3>
+<div style="display: flex; gap: 10px">
+<label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Prefix<input type="text" value="" placeholder="none" style="height: 36px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px"></label>
+<label style="flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Suffix<input type="text" value="" placeholder="none" style="height: 36px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px"></label>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #12151A; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #A3AAB6">%%i:eye:14%%TOTPOP · INC_14999 · RETAIL</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 4px">
+<h3 style="margin: 0 0 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Groupings</h3>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px"><span style="flex: 1; display: flex; flex-direction: column; gap: 4px">Income breaks<span style="display: flex; gap: 4px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #A3AAB6"><span style="padding: 1px 6px; border-radius: 5px; background: #181C22">&lt; $15k</span><span style="padding: 1px 6px; border-radius: 5px; background: #181C22">$15–50k</span><span style="padding: 1px 6px; border-radius: 5px; background: #181C22">$50k +</span></span></span><button type="button" style="height: 30px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Edit</button></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 0 14px; font-size: 13px"><span style="flex: 1; display: flex; flex-direction: column; gap: 4px">Employment sectors<span style="font-size: 12px; color: #8B93A0">20 NAICS sectors → 10 groups</span></span><button type="button" style="height: 30px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Edit</button></div>
+<h3 style="margin: 0 0 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Options</h3>
+<label style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; font-size: 13px"><input type="checkbox" checked="checked" style="width: 16px; height: 16px; margin: 2px 0 0; accent-color: #FF9A4D"><span style="display: flex; flex-direction: column; gap: 2px">Keep names Shapefile-safe<span style="font-size: 12px; color: #8B93A0">10 characters or fewer, upper case</span></span></label>
+<label style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; font-size: 13px"><input type="checkbox" style="width: 16px; height: 16px; margin: 2px 0 0; accent-color: #FF9A4D"><span style="display: flex; flex-direction: column; gap: 2px">Add margins of error<span style="font-size: 12px; color: #8B93A0">ACS columns only, approximated after apportionment</span></span></label>
+<label style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; font-size: 13px"><input type="checkbox" checked="checked" style="width: 16px; height: 16px; margin: 2px 0 0; accent-color: #FF9A4D"><span style="display: flex; flex-direction: column; gap: 2px">Integerize counts<span style="font-size: 12px; color: #8B93A0">Bucket rounding that keeps county totals</span></span></label>
+</section>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid #1E232B">
+<a href="Sources.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; color: #A3AAB6; font-size: 13.5px; text-decoration: none">Back</a>
+<span style="flex: 1"></span>
+<a href="Review.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #FF9A4D; color: #1A0E04; font-size: 13.5px; font-weight: 600; text-decoration: none">Compute %%NSEL%% columns%%i:arrow:15%%</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

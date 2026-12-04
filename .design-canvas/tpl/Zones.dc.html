@@ -1,0 +1,98 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; min-height: 560px; position: relative; overflow: hidden; background: #0D1014">
+<svg viewBox="0 0 900 720" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map of the 520 uploaded zones" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<path d="%%LAKE%%" fill="#0E1824"/>
+<g fill="#141922" stroke="#46505F" stroke-width="0.7">%%OUTLINE%%</g>
+<path d="%%HW1%%" fill="none" stroke="#5A4636" stroke-width="2"/>
+<path d="%%HW2%%" fill="none" stroke="#5A4636" stroke-width="2"/>
+<path d="%%BND%%" fill="none" stroke="#7D8592" stroke-width="1.2" stroke-dasharray="4 4"/>
+<circle cx="490" cy="370" r="5" fill="#FF9A4D"/>
+<circle cx="490" cy="370" r="12" fill="none" stroke="#FF9A4D" stroke-opacity="0.4"/>
+</svg>
+<div style="position: absolute; top: 16px; left: 16px; display: flex; flex-wrap: wrap; gap: 8px">
+<div role="group" aria-label="Map layers" style="display: flex; padding: 3px; border: 1px solid #252A33; border-radius: 10px; background: rgba(11, 13, 16, 0.9)">
+<button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: #20252D; color: #ECEEF1; font: inherit; font-size: 12.5px; cursor: pointer">Zones</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Block groups</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">Blocks</button>
+</div>
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid #252A33; border-radius: 10px; background: rgba(11, 13, 16, 0.9); color: #A3AAB6; font: inherit; font-size: 12.5px; cursor: pointer">%%i:layers:14%%Basemap: Dark</button>
+</div>
+<div style="position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; border: 1px solid #252A33; border-radius: 10px; overflow: hidden; background: rgba(11, 13, 16, 0.9)">
+<button type="button" aria-label="Zoom in" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-bottom: 1px solid #252A33; background: transparent; color: #A3AAB6; cursor: pointer">%%i:plus:15%%</button>
+<button type="button" aria-label="Zoom out" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-bottom: 1px solid #252A33; background: transparent; color: #A3AAB6; cursor: pointer">%%i:minus:15%%</button>
+<button type="button" aria-label="Fit to zones" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: transparent; color: #A3AAB6; cursor: pointer">%%i:fit:15%%</button>
+</div>
+<div style="position: absolute; left: 52%; top: 41%; width: 236px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid #2B313B; border-radius: 12px; background: rgba(11, 13, 16, 0.96); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5)">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 13px; font-weight: 600">Zone 1043</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">TAZID</span></div>
+<dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px">
+<dt style="color: #8B93A0">Area</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">1.82 km²</dd>
+<dt style="color: #8B93A0">County</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">49035</dd>
+<dt style="color: #8B93A0">Blocks touched</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">27</dd>
+</dl>
+</div>
+<div style="position: absolute; left: 16px; bottom: 14px; display: flex; align-items: center; gap: 14px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #8B93A0">
+<span style="display: flex; flex-direction: column; gap: 3px"><span style="width: 72px; height: 5px; border: 1px solid #7D8592; border-top: 0"></span>5 km</span>
+<span>EPSG:26912 · shown in 3857</span>
+</div>
+<div style="position: absolute; right: 16px; bottom: 12px; font-size: 11px; color: #7D8592">© OpenFreeMap © OpenStreetMap</div>
+</main>
+<aside aria-label="Zone layer" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Zone layer</h2>
+<p style="margin: 0; font-size: 13px; color: #8B93A0">Read, validated and indexed in 1.4 s.</p>
+</div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid #1E232B; border-radius: 12px; background: #12151A">
+<span style="width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: #1E1610; color: #FF9A4D">%%i:file:18%%</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px">taz_2024.zip</span>
+<span style="display: flex; gap: 5px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 10.5px; color: #7FE0B0"><span style="padding: 1px 5px; border-radius: 4px; background: #10201A">.shp</span><span style="padding: 1px 5px; border-radius: 4px; background: #10201A">.shx</span><span style="padding: 1px 5px; border-radius: 4px; background: #10201A">.dbf</span><span style="padding: 1px 5px; border-radius: 4px; background: #10201A">.prj</span><span style="padding: 1px 5px; border-radius: 4px; background: #10201A">.cpg</span></span>
+</span>
+<button type="button" style="height: 30px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 8px; background: transparent; color: #A3AAB6; font: inherit; font-size: 12px; cursor: pointer">Replace</button>
+</div>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Checks</h3>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px">
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="color: #5BD49B; margin-top: 1px">%%i:check:15%%</span><span style="flex: 1">Polygons read</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #A3AAB6">520</span></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="color: #5BD49B; margin-top: 1px">%%i:check:15%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">CRS detected<span style="font-size: 12px; color: #8B93A0">NAD83 / UTM zone 12N</span></span><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #A3AAB6">EPSG:26912</span></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="color: #5BD49B; margin-top: 1px">%%i:check:15%%</span><span style="flex: 1">Zone IDs unique</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #A3AAB6">TAZID</span></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="color: #F2C14E; margin-top: 1px">%%i:alert:15%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">3 invalid rings repaired<span style="font-size: 12px; color: #8B93A0">ST_MakeValid, area change &lt; 0.01%</span></span><a href="#repairs" style="font-size: 12.5px">View</a></li>
+<li style="display: flex; gap: 10px; align-items: flex-start"><span style="color: #F2C14E; margin-top: 1px">%%i:alert:15%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">2 overlapping zones<span style="font-size: 12px; color: #8B93A0">0.04 km² would be counted twice</span></span><a href="#overlaps" style="font-size: 12.5px">Resolve</a></li>
+</ul>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Fields</h3>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Zone ID
+<span style="position: relative; display: flex"><select style="width: 100%; height: 38px; padding: 0 34px 0 12px; appearance: none; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px"><option>TAZID · integer · unique</option></select><span style="position: absolute; right: 10px; top: 11px; color: #7D8592; pointer-events: none">%%i:chevd:15%%</span></span></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Parent zone <span style="color: #7D8592">(optional, for MAZ → TAZ roll-up)</span>
+<span style="position: relative; display: flex"><select style="width: 100%; height: 38px; padding: 0 34px 0 12px; appearance: none; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #8B93A0; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px"><option>None</option></select><span style="position: absolute; right: 10px; top: 11px; color: #7D8592; pointer-events: none">%%i:chevd:15%%</span></span></label>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 13px"><input type="checkbox" checked="checked" style="width: 16px; height: 16px; accent-color: #FF9A4D">Keep original attributes in the export</label>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Attribute preview</h3>
+<div style="overflow-x: auto; border: 1px solid #1E232B; border-radius: 10px">
+<table style="width: 100%; border-collapse: collapse; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px">
+<thead><tr style="color: #7D8592; text-align: left"><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #1E232B">TAZID</th><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #1E232B">CO_FIPS</th><th style="padding: 8px 10px; font-weight: 500; border-bottom: 1px solid #1E232B; text-align: right">ACRES</th></tr></thead>
+<tbody style="color: #C9CED6">
+<tr><td style="padding: 7px 10px">1041</td><td style="padding: 7px 10px">49035</td><td style="padding: 7px 10px; text-align: right">612.4</td></tr>
+<tr><td style="padding: 7px 10px">1042</td><td style="padding: 7px 10px">49035</td><td style="padding: 7px 10px; text-align: right">288.0</td></tr>
+<tr style="background: #1A1510"><td style="padding: 7px 10px; color: #FFB37A">1043</td><td style="padding: 7px 10px">49035</td><td style="padding: 7px 10px; text-align: right">449.7</td></tr>
+<tr><td style="padding: 7px 10px">1044</td><td style="padding: 7px 10px">49049</td><td style="padding: 7px 10px; text-align: right">1,904.2</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid #1E232B; background: #0F1216">
+<span style="flex: 1; font-size: 12px; color: #8B93A0">Next: year &amp; sources</span>
+<a href="Sources.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #FF9A4D; color: #1A0E04; font-size: 13.5px; font-weight: 600; text-decoration: none">Continue%%i:arrow:15%%</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

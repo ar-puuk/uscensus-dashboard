@@ -1,0 +1,61 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 48px 32px; background-color: #0D1014; background-image: radial-gradient(#1A1F27 1px, transparent 1px); background-size: 22px 22px">
+<svg viewBox="0 0 900 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.22">
+<g fill="none" stroke="#3A4452" stroke-width="0.8">%%OUTLINE%%</g>
+</svg>
+<div style="position: relative; width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 28px; align-items: stretch">
+<div style="display: flex; flex-direction: column; gap: 12px; text-align: center; align-items: center">
+<span style="display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border: 1px solid #2B313B; border-radius: 999px; font-size: 12px; color: #A3AAB6; background: #0B0D10">ACS · Decennial · LEHD LODES · NCES</span>
+<h1 style="margin: 0; font-size: 44px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 600; text-wrap: balance">Bring your zones.<br>Get them back full of data.</h1>
+<p style="margin: 0; max-width: 520px; font-size: 16px; line-height: 1.55; color: #A3AAB6; text-wrap: pretty">Drop a TAZ or MAZ layer, choose a year, and get the socioeconomic inputs your model needs: apportioned to every zone, checked against control totals, exported to the format your GIS opens.</p>
+</div>
+<label for="zone-file" style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px 32px; border: 1.5px dashed #3A424F; border-radius: 18px; background: rgba(15, 18, 23, 0.92); cursor: pointer; text-align: center">
+<span style="width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: #1E1610; color: #FF9A4D">%%i:upload:24%%</span>
+<span style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 17px; font-weight: 500">Drop your zone layer here</span><span style="font-size: 13.5px; color: #8B93A0">or <span style="color: #FFB37A; text-decoration: underline; text-underline-offset: 3px">browse files</span> · up to 2 GB, read locally</span></span>
+<span style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #A3AAB6">
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.zip (shp)</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.gpkg</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.geojson</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.fgb</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.parquet</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #181C22">.kml</span>
+</span>
+<input id="zone-file" type="file" style="position: absolute; width: 1px; height: 1px; opacity: 0">
+</label>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px">
+<a href="Zones.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #181C22; border: 1px solid #2B313B; color: #ECEEF1; font-size: 13.5px; font-weight: 500; text-decoration: none">%%i:pin:15%%Try sample zones</a>
+<a href="#recipe" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; color: #A3AAB6; font-size: 13.5px; text-decoration: none">%%i:refresh:15%%Open a saved recipe</a>
+</div>
+</div>
+</main>
+<aside aria-label="About the data" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; gap: 22px; padding: 22px; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">What gets filled in</h2>
+<p style="margin: 0; font-size: 13px; color: #8B93A0; line-height: 1.5">Fetched live for the counties your zones cover, at each source's finest public geography.</p>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid #1E232B; border-radius: 12px; overflow: hidden">
+<li style="display: flex; gap: 12px; padding: 14px; border-bottom: 1px solid #1E232B"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #6AA9E0; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">ACS 5-year<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">block group</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">Households, income, vehicles, workers, age, housing type</span></span></li>
+<li style="display: flex; gap: 12px; padding: 14px; border-bottom: 1px solid #1E232B"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #A9C7E8; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">Decennial 2010 · 2020<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">block</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">Population, group quarters, households by size, housing units; Population Estimates bring them to the target year</span></span></li>
+<li style="display: flex; gap: 12px; padding: 14px; border-bottom: 1px solid #1E232B"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #FF9A4D; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">LEHD LODES 5 · 7 · 8<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">block</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">Jobs by sector and earnings at workplace and residence, 2002–2024</span></span></li>
+<li style="display: flex; gap: 12px; padding: 14px; border-bottom: 1px solid #1E232B"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #E8B07A; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">CBP · CTPP<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">county · tract</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">Establishments by sector; commute mode at home and at work</span></span></li>
+<li style="display: flex; gap: 12px; padding: 14px; border-bottom: 1px solid #1E232B"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #C4A3E0; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">Equity<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">tract · BG</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">Title VI shares and CDC-method SVI from ACS; archived CEJST, EJScreen and ETC</span></span></li>
+<li style="display: flex; gap: 12px; padding: 14px"><span style="width: 8px; height: 8px; margin-top: 6px; border-radius: 2px; background: #5BD49B; flex: none"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 500">NCES CCD · PSS · IPEDS<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592; font-weight: 400">point</span></span><span style="font-size: 12.5px; color: #8B93A0; line-height: 1.45">K–12 enrollment by grade band, private schools, college headcount</span></span></li>
+</ul>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; color: #A3AAB6">How it works</h2>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 13px; color: #A3AAB6; line-height: 1.45">
+<li style="display: flex; gap: 10px"><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #7D8592">01</span><span>Your file is read with DuckDB spatial. Geometry is validated and reprojected on the fly.</span></li>
+<li style="display: flex; gap: 10px"><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #7D8592">02</span><span>Only the counties your zones touch are requested, live, from the Census API, TIGERweb, LEHD and NCES.</span></li>
+<li style="display: flex; gap: 10px"><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #7D8592">03</span><span>Block-weighted apportionment, then a control-total check per county.</span></li>
+<li style="display: flex; gap: 10px"><span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #7D8592">04</span><span>Export with a data dictionary and a recipe you can rerun next year.</span></li>
+</ol>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

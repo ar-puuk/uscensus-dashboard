@@ -1,0 +1,95 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 22px; padding: 28px 32px; background: #0D1014">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em">Year &amp; sources</h1>
+<p style="margin: 0; font-size: 13.5px; color: #8B93A0">Pick a target year. Each source uses that year, or the nearest earlier release.</p>
+</div>
+<div role="radiogroup" aria-label="Target year" style="display: flex; padding: 3px; border: 1px solid #252A33; border-radius: 10px; background: #0B0D10; font-family: 'Geist Mono', ui-monospace, monospace">
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 13px; cursor: pointer">2019</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 13px; cursor: pointer">2020</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 13px; cursor: pointer">2021</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 13px; cursor: pointer">2022</button>
+<button type="button" role="radio" aria-checked="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #A3AAB6; font: inherit; font-size: 13px; cursor: pointer">2023</button>
+<button type="button" role="radio" aria-checked="true" style="height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: #FF9A4D; color: #1A0E04; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">2024</button>
+</div>
+</div>
+<section aria-labelledby="avail-h" style="display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid #1E232B; border-radius: 14px; background: #0F1216">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center">
+<h2 id="avail-h" style="margin: 0; font-size: 14px; font-weight: 600">Sources and releases</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #A3AAB6">
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #FF9A4D"></span>Exact year</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #2A1D12; box-shadow: inset 0 0 0 1.5px #FF9A4D"></span>Nearest release used</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #1D2633"></span>Published</span>
+</div>
+</div>
+<div style="overflow-x: auto">%%MATRIX%%</div>
+<p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8B93A0">ACS 2024 is the 2020–2024 five-year release. Decennial 2010 and LODES 7 use 2010 blocks; turn them on to build a 2010 base year or to trend against an older zone system. Population Estimates scale households and population to the target year. Archived equity layers are frozen copies of tools the federal government took offline in 2025; they will not update.</p>
+</section>
+<section aria-labelledby="alloc-h" style="display: flex; flex-direction: column; gap: 12px">
+<h2 id="alloc-h" style="margin: 0; font-size: 14px; font-weight: 600">Allocation to zones</h2>
+<div role="radiogroup" aria-labelledby="alloc-h" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px">
+<button type="button" role="radio" aria-checked="true" style="display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 16px; border: 1.5px solid #FF9A4D; border-radius: 12px; background: #17120D; color: #ECEEF1; font: inherit; cursor: pointer">
+<span style="display: flex; justify-content: space-between; align-items: center; width: 100%"><span style="font-size: 14px; font-weight: 600">Block-weighted</span><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #FF9A4D; color: #1A0E04; font-weight: 600">Recommended</span></span>
+<span style="font-size: 12.5px; line-height: 1.5; color: #A3AAB6">Block-group estimates are split to 2020 blocks by household count, and each block joins the zone that holds its internal point.</span>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #C99A72">BG → block point → zone</span>
+</button>
+<button type="button" role="radio" aria-checked="false" style="display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 16px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer">
+<span style="font-size: 14px; font-weight: 600">Area-weighted</span>
+<span style="font-size: 12.5px; line-height: 1.5; color: #A3AAB6">Split by the share of land area. Fast, but spreads people into parks, lakes and industrial land.</span>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">BG → zone</span>
+</button>
+<button type="button" role="radio" aria-checked="false" style="display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 16px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer">
+<span style="display: flex; justify-content: space-between; align-items: center; width: 100%"><span style="font-size: 14px; font-weight: 600">Dasymetric</span><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid #333A45; color: #A3AAB6">Beta</span></span>
+<span style="font-size: 12.5px; line-height: 1.5; color: #A3AAB6">Block weights refined with NLCD developed land, for zones that split large rural blocks.</span>
+<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">block × land cover → zone</span>
+</button>
+</div>
+</section>
+</main>
+<aside aria-label="Data access" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<section aria-labelledby="key-h" style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #3A2A1C; border-radius: 14px; background: #15110D">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: #1E1610; color: #FF9A4D">%%i:key:16%%</span><h2 id="key-h" style="flex: 1; margin: 0; font-size: 14.5px; font-weight: 600">Census API key</h2><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #2A2410; color: #E9D7A1">Required</span></div>
+<p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #A3AAB6">The Census API now refuses requests without a key. It is free, and it is sent only to api.census.gov.</p>
+<div style="display: flex; gap: 8px">
+<input type="password" aria-label="Census API key" placeholder="Paste your 40-character key" autocomplete="off" style="flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px">
+<button type="button" style="height: 38px; padding: 0 14px; border: 1px solid #333A45; border-radius: 9px; background: #181C22; color: #ECEEF1; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Verify</button>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #A3AAB6"><input type="checkbox" checked="checked" style="width: 15px; height: 15px; margin: 0; accent-color: #FF9A4D">Remember on this device</label>
+<a href="https://api.census.gov/data/key_signup.html" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px">Don't have one? Request a free key%%i:ext:13%%</a>
+<p style="margin: 0; font-size: 11.5px; color: #7D8592">Also used for Population Estimates and Business Patterns.</p>
+</section>
+<section aria-labelledby="ctpp-h" style="display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid #1E232B; border-radius: 14px">
+<div style="display: flex; align-items: center; gap: 10px"><span style="color: #8B93A0">%%i:key:15%%</span><h2 id="ctpp-h" style="flex: 1; margin: 0; font-size: 13.5px; font-weight: 600">CTPP API key</h2><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid #333A45; color: #A3AAB6">Optional</span></div>
+<p style="margin: 0; font-size: 12px; line-height: 1.5; color: #8B93A0">Only needed for CTPP 2017–2021 commute tables. AASHTO issues it separately from the Census key.</p>
+<div style="display: flex; gap: 8px">
+<input type="password" aria-label="CTPP API key" placeholder="Paste CTPP key" autocomplete="off" style="flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px">
+<button type="button" style="height: 36px; padding: 0 12px; border: 1px solid #333A45; border-radius: 9px; background: #181C22; color: #ECEEF1; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer">Verify</button>
+</div>
+<a href="https://ctppdata.transportation.org/" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px">Get a key from the CTPP data portal%%i:ext:12%%</a>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Live requests</h2><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">Utah · 4 counties</span></div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid #1E232B; border-radius: 12px; overflow: hidden; font-size: 12.5px"><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #6AA9E0; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>ACS 5-year 2020–2024</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">api.census.gov · 6 tables · block group</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F2C14E"></span>Needs key</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #A9C7E8; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>Decennial 2020 DHC</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">api.census.gov · 4 tables · block</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F2C14E"></span>Needs key</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #A9C7E8; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>Population Estimates 2024</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">api.census.gov · county totals</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F2C14E"></span>Needs key</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #FF9A4D; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>County Business Patterns 2023</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">api.census.gov · 4 counties · NAICS 2-digit</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F2C14E"></span>Needs key</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #C4A3E0; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>ACS tracts for SVI ranking</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">api.census.gov · statewide · 16 measures</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #F2C14E"></span>Needs key</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #A9C7E8; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>Block internal points</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">tigerweb.geo.census.gov · 31,904 points</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #5BD49B"></span>Ready</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #FF9A4D; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>LODES 8 WAC + RAC 2024</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">lehd.ces.census.gov · 2 files · via relay</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #5BD49B"></span>Ready</span></li><li style="display: flex; gap: 10px; align-items: center; padding: 11px 12px; border-top: 1px solid #1E232B"><span style="width: 8px; height: 8px; border-radius: 2px; background: #5BD49B; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span>CCD, PSS and IPEDS points</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; color: #7D8592">nces.ed.gov · ArcGIS REST</span></span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #A3AAB6; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: #5BD49B"></span>Ready</span></li></ul>
+<p style="margin: 0; font-size: 11.5px; color: #7D8592">Responses are cached in this browser, so reruns and other years fetch only what changed.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #12161C; font-size: 12.5px; line-height: 1.5; color: #A3AAB6"><span style="color: #6AA9E0; margin-top: 2px">%%i:info:15%%</span><span>LEHD's file server blocks browser downloads, so LODES files pass through a small relay. Nothing is stored there.</span></div>
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #12161C; font-size: 12.5px; line-height: 1.5; color: #A3AAB6"><span style="color: #6AA9E0; margin-top: 2px">%%i:info:15%%</span><span>Live where the source allows it. The archived equity files are the one exception: small, frozen copies bundled with the app.</span></div>
+</section>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid #1E232B">
+<a href="Zones.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 10px; color: #A3AAB6; font-size: 13.5px; text-decoration: none">Back</a>
+<span style="flex: 1"></span>
+<a href="Variables.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; background: #FF9A4D; color: #1A0E04; font-size: 13.5px; font-weight: 600; text-decoration: none">Choose variables%%i:arrow:15%%</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

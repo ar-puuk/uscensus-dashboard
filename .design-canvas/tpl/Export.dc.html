@@ -1,0 +1,73 @@
+<x-dc>
+%%HELMET%%
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: Geist, ui-sans-serif, system-ui, sans-serif; color: #ECEEF1; background: #0B0D10">
+%%HEADER%%
+<div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+%%RAIL%%
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 28px 32px; background: #0D1014">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em">Export</h1>
+<p style="margin: 0; font-size: 13.5px; color: #8B93A0">Written by DuckDB spatial in your browser. Pick one format or several; each lands in the same bundle.</p>
+</div>
+<section aria-labelledby="fmt-h" style="display: flex; flex-direction: column; gap: 12px">
+<h2 id="fmt-h" style="margin: 0; font-size: 14px; font-weight: 600">Format</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px">
+<button type="button" aria-pressed="true" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1.5px solid #FF9A4D; border-radius: 12px; background: #17120D; color: #ECEEF1; font: inherit; cursor: pointer"><span style="display: flex; justify-content: space-between; width: 100%; align-items: center"><span style="font-size: 13.5px; font-weight: 600">GeoPackage</span><span style="width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #FF9A4D; color: #1A0E04">%%i:check:12%%</span></span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #C99A72">.gpkg</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">One file, full names, opens everywhere</span></button>
+<button type="button" aria-pressed="true" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1.5px solid #FF9A4D; border-radius: 12px; background: #17120D; color: #ECEEF1; font: inherit; cursor: pointer"><span style="display: flex; justify-content: space-between; width: 100%; align-items: center"><span style="font-size: 13.5px; font-weight: 600">Shapefile</span><span style="width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #FF9A4D; color: #1A0E04">%%i:check:12%%</span></span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #C99A72">.zip</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">For TransCAD, Cube and older tools</span></button>
+<button type="button" aria-pressed="false" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer"><span style="font-size: 13.5px; font-weight: 600">GeoParquet</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">.parquet</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">Smallest; for Python, R and DuckDB</span></button>
+<button type="button" aria-pressed="false" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer"><span style="font-size: 13.5px; font-weight: 600">File geodatabase</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">.gdb.zip</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">For ArcGIS Pro</span></button>
+<button type="button" aria-pressed="false" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer"><span style="font-size: 13.5px; font-weight: 600">FlatGeobuf</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">.fgb</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">Streams fast in web maps</span></button>
+<button type="button" aria-pressed="false" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer"><span style="font-size: 13.5px; font-weight: 600">GeoJSON</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">.geojson</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">Always in WGS 84</span></button>
+<button type="button" aria-pressed="false" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid #252A33; border-radius: 12px; background: #0F1216; color: #ECEEF1; font: inherit; cursor: pointer"><span style="font-size: 13.5px; font-weight: 600">KML</span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #7D8592">.kml</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">For Google Earth</span></button>
+<button type="button" aria-pressed="true" style="display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1.5px solid #FF9A4D; border-radius: 12px; background: #17120D; color: #ECEEF1; font: inherit; cursor: pointer"><span style="display: flex; justify-content: space-between; width: 100%; align-items: center"><span style="font-size: 13.5px; font-weight: 600">Table only</span><span style="width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #FF9A4D; color: #1A0E04">%%i:check:12%%</span></span><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; color: #C99A72">.csv · .xlsx</span><span style="font-size: 12px; color: #A3AAB6; line-height: 1.45">No geometry, keyed on TAZID</span></button>
+</div>
+</section>
+<section aria-labelledby="opt-h" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px">
+<h2 id="opt-h" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0">Options</h2>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">Coordinate system
+<span style="position: relative; display: flex"><select style="width: 100%; height: 38px; padding: 0 34px 0 12px; appearance: none; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font: inherit; font-size: 13px"><option>Same as upload · EPSG:26912</option></select><span style="position: absolute; right: 10px; top: 11px; color: #7D8592; pointer-events: none">%%i:chevd:15%%</span></span></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A3AAB6">File name
+<input type="text" value="taz_se_2024" style="height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px"></label>
+</section>
+<section aria-labelledby="bundle-h" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 id="bundle-h" style="margin: 0; font-size: 14px; font-weight: 600">Bundle</h2><span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #8B93A0">≈ 7.9 MB zipped</span></div>
+<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid #1E232B; border-radius: 12px; background: #0F1216; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px">
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1E232B"><span style="color: #FF9A4D">%%i:file:14%%</span><span style="flex: 1">taz_se_2024.gpkg</span><span style="color: #7D8592">5.8 MB</span></li>
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1E232B"><span style="color: #FF9A4D">%%i:file:14%%</span><span style="flex: 1">taz_se_2024_shp.zip</span><span style="color: #7D8592">4.1 MB</span></li>
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1E232B"><span style="color: #FF9A4D">%%i:file:14%%</span><span style="flex: 1">taz_se_2024.csv · .xlsx</span><span style="color: #7D8592">0.3 MB</span></li>
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1E232B"><span style="color: #A3AAB6">%%i:book:14%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">data_dictionary.csv<span style="font-family: Geist, ui-sans-serif, system-ui, sans-serif; font-size: 11.5px; color: #7D8592">Field, label, source table, vintage, weight</span></span><span style="color: #7D8592">12 KB</span></li>
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1E232B"><span style="color: #A3AAB6">%%i:book:14%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">methods.md<span style="font-family: Geist, ui-sans-serif, system-ui, sans-serif; font-size: 11.5px; color: #7D8592">Sources, allocation and QA results, ready to cite</span></span><span style="color: #7D8592">6 KB</span></li>
+<li style="display: flex; gap: 10px; align-items: center; padding: 10px 14px"><span style="color: #A3AAB6">%%i:refresh:14%%</span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px">recipe.json<span style="font-family: Geist, ui-sans-serif, system-ui, sans-serif; font-size: 11.5px; color: #7D8592">Rerun next year with one click</span></span><span style="color: #7D8592">2 KB</span></li>
+</ul>
+</section>
+</main>
+<aside aria-label="Export summary" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Summary</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 13px">
+<dt style="color: #8B93A0">Zones</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">520</dd>
+<dt style="color: #8B93A0">Columns</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">%%NSEL%% new + 3 original</dd>
+<dt style="color: #8B93A0">Target year</dt><dd style="margin: 0; text-align: right; font-family: 'Geist Mono', ui-monospace, monospace">2024</dd>
+<dt style="color: #8B93A0">Allocation</dt><dd style="margin: 0; text-align: right">Block-weighted</dd>
+<dt style="color: #8B93A0">QA</dt><dd style="margin: 0; text-align: right; color: #F2C14E">2 warnings noted</dd>
+</dl>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">Shapefile field names</h3>
+<div style="display: flex; gap: 10px; align-items: center; font-size: 12.5px"><span style="color: #5BD49B">%%i:check:15%%</span><span style="flex: 1">All %%NSEL%% names fit in 10 characters</span></div>
+<p style="margin: 0; font-size: 11.5px; color: #7D8592">Longer names would be shortened here, with the full name kept in the data dictionary.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center"><h3 style="margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7D8592; font-weight: 500">SQL</h3><button type="button" aria-label="Copy SQL" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #8B93A0; cursor: pointer">%%i:copy:14%%</button></div>
+<pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: #0A0C0F; border: 1px solid #1E232B; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; line-height: 1.6; color: #A3AAB6; white-space: pre-wrap"><span style="color: #FF9A4D">COPY</span> zones_se <span style="color: #FF9A4D">TO</span> <span style="color: #7FE0B0">'taz_se_2024.gpkg'</span>
+<span style="color: #FF9A4D">WITH</span> (FORMAT GDAL, DRIVER <span style="color: #7FE0B0">'GPKG'</span>,
+      SRS <span style="color: #7FE0B0">'EPSG:26912'</span>);</pre>
+</section>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px 22px; border-top: 1px solid #1E232B">
+<button type="button" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border: 0; border-radius: 11px; background: #FF9A4D; color: #1A0E04; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer">%%i:download:17%%Download bundle</button>
+<a href="Review.dc.html" style="text-align: center; font-size: 12.5px; color: #8B93A0; text-decoration: none">Back to review</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>

@@ -6,3 +6,4 @@ e2e/out
 .DS_Store
 e2e/vite.log
 e2e/vite.err
+__pycache__

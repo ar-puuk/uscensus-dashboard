@@ -1,0 +1,22 @@
+<aside aria-label="Data access" style="flex: 1 1 360px; max-width: 400px; display: flex; flex-direction: column; border-left: 1px solid #1E232B; background: #0F1216">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 20px 22px; overflow: auto">
+<section aria-labelledby="key-h" style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #3A2A1C; border-radius: 14px; background: #15110D">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: #1E1610; color: #FF9A4D">%%i:key:16%%</span><h2 id="key-h" style="flex: 1; margin: 0; font-size: 14.5px; font-weight: 600">Census API key</h2><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #2A2410; color: #E9D7A1">Required</span></div>
+<p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #A3AAB6">The Census API now refuses requests without a key. It is free, and it is sent only to api.census.gov.</p>
+<div style="display: flex; gap: 8px">
+<input type="password" aria-label="Census API key" placeholder="Paste your 40-character key" autocomplete="off" style="flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid #2B313B; border-radius: 9px; background: #12151A; color: #ECEEF1; %%M%%; font-size: 12.5px">
+<button type="button" style="height: 38px; padding: 0 14px; border: 1px solid #333A45; border-radius: 9px; background: #181C22; color: #ECEEF1; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">Verify</button>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #A3AAB6"><input type="checkbox" checked="checked" style="width: 15px; height: 15px; margin: 0; accent-color: #FF9A4D">Remember on this device</label>
+<a href="https://api.census.gov/data/key_signup.html" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px">Don't have one? Request a free key%%i:ext:13%%</a>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Live requests</h2><span style="%%M%%; font-size: 11.5px; color: #7D8592">Utah · 4 counties</span></div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid #1E232B; border-radius: 12px; overflow: hidden; font-size: 12.5px">%%REQS%%</ul>
+<p style="margin: 0; font-size: 11.5px; color: #7D8592">Responses are cached in this browser, so reruns and other years fetch only what changed.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #12161C; font-size: 12.5px; line-height: 1.5; color: #A3AAB6"><span style="color: #6AA9E0; margin-top: 2px">%%i:info:15%%</span><span>LEHD's file server blocks browser downloads, so LODES files pass through a small relay. Nothing is stored there.</span></div>
+<div style="display: flex; gap: 10px; padding: 12px; border-radius: 10px; background: #12161C; font-size: 12.5px; line-height: 1.5; color: #A3AAB6"><span style="color: #6AA9E0; margin-top: 2px">%%i:info:15%%</span><span>NCES school year 2023–24 is labelled 2023. Enrollment is counted where the school is.</span></div>
+</section>
+</div>
