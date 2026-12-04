@@ -160,3 +160,37 @@ skipped and why, and how much was split by a fallback weight.
 `methods.md` and `recipe.json`. Parquet and CSV are written by DuckDB, FlatGeobuf by the `flatgeobuf` library, and
 Shapefile, GeoPackage, GeoJSON, KML and Excel by the app's own writers (`src/lib/writers.ts`), because GDAL's writers
 damage files in this DuckDB-WASM build.
+
+## Not built yet
+
+Parts of the pipeline under consideration. None of them runs today.
+
+### Export the run as an R or Python script
+
+Next to `recipe.json`, the Export step would offer the same run as a script for the user to pick from: an R script, a
+Python script, or both. Each script would rerun the whole pipeline outside the browser, from the zone file to the
+output file, so a run can be reviewed, scheduled, or changed by hand.
+
+- **Generated from the recipe.** The script is written from the same settings as `recipe.json`: target year, census,
+  census-year source, allocation, options, and each variable's versions with their tables, lines and weights. The
+  recipe stays the source of truth; the script is one way to replay it.
+- **The same SQL.** DuckDB, with its spatial extension, runs in both R (`duckdb`) and Python (`duckdb`). Steps 3 to 8
+  above are SQL in the app, so the scripts can run that SQL nearly as written. This keeps the scripts' numbers equal
+  to the app's, and makes it possible to test that they are.
+- **Direct requests only.** The scripts would call the Census API, TIGERweb and NCES directly, as the app does (`httr2`
+  in R, `requests` in Python), and not through a third-party data service. The Census key would be read from an
+  environment variable (`CENSUS_API_KEY`), never written into the script.
+- **Readable.** One section per step on this page, with the run's own values filled in and comments that say what
+  each step does, rather than a call into a package.
+
+Open questions: whether the scripts carry the SQL inline or as `.sql` files next to them; how the scripts read the
+zone file in each language (`sf` in R, `geopandas` in Python, or DuckDB's own `ST_Read` in both); and which R and
+Python versions to support.
+
+### Other sources and methods
+
+- **LODES** (jobs by block): LEHD's file server does not allow browser downloads, so it needs a relay.
+- **CTPP**: needs a separate AASHTO key; to be designed on its own.
+- **County Business Patterns**, and frozen copies of the archived **CEJST**, **EJScreen** and **USDOT ETC** data.
+- **NCES files** for school years the NCES map server does not cover, processed locally (file size is the concern).
+- **Dasymetric allocation**: block weights refined with NLCD developed land, for zones that split large rural blocks.
