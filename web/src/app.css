@@ -1,0 +1,398 @@
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
+/* Tokens from the design canvas. Dark is the default; [data-theme='light'] swaps the palette. */
+:root {
+  --bg: #0b0d10;
+  --canvas: #0d1014;
+  --panel: #0f1216;
+  --card: #12151a;
+  --raised: #181c22;
+  --active: #161a20;
+  --chip: #20252d;
+  --line: #1e232b;
+  --line2: #252a33;
+  --line3: #2b313b;
+  --line4: #2e343e;
+  --line5: #3a424f;
+  --dot: #1a1f27;
+  --track: #1c2027;
+  --text: #eceef1;
+  --text2: #c9ced6;
+  --muted: #a3aab6;
+  --muted2: #8b93a0;
+  --faint: #7d8592;
+  --accent: #ff9a4d;
+  --on-accent: #1a0e04;
+  --link: #ffb37a;
+  --link-hover: #ffd0ac;
+  --accent-soft: #1e1610;
+  --accent-soft2: #2a1d12;
+  --ok: #5bd49b;
+  --ok-text: #7fe0b0;
+  --ok-bg: #10201a;
+  --ok-bg2: #13261d;
+  --warn: #f2c14e;
+  --warn-text: #e9d7a1;
+  --warn-bg: #1b1709;
+  --bad: #f08a8a;
+  --bad-bg: #2a1414;
+  --info: #6aa9e0;
+  --overlay: rgba(11, 13, 16, 0.92);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --sans: 'Geist Variable', Geist, ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg: #ffffff;
+  --canvas: #f4f5f7;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --raised: #eef0f3;
+  --active: #eef0f3;
+  --chip: #ffffff;
+  --line: #e4e7ec;
+  --line2: #dde1e7;
+  --line3: #d3d8df;
+  --line4: #c9cfd8;
+  --line5: #b7bec9;
+  --dot: #dce0e6;
+  --track: #e4e7ec;
+  --text: #111418;
+  --text2: #2e3440;
+  --muted: #4b5260;
+  --muted2: #5f6672;
+  --faint: #6b7280;
+  --link: #b4530a;
+  --link-hover: #8a3f06;
+  --accent-soft: #ffebdb;
+  --accent-soft2: #ffe6d2;
+  --ok: #1f9d61;
+  --ok-text: #167a4a;
+  --ok-bg: #e6f6ee;
+  --ok-bg2: #ddf3e7;
+  --warn: #9a7000;
+  --warn-text: #6b5300;
+  --warn-bg: #fff7e0;
+  --bad: #b42318;
+  --bad-bg: #fef0ef;
+  --info: #2f72b5;
+  --overlay: rgba(255, 255, 255, 0.95);
+  --shadow: 0 12px 32px rgba(16, 24, 40, 0.14);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+#app {
+  height: 100%;
+}
+a {
+  color: var(--link);
+}
+a:hover {
+  color: var(--link-hover);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mono {
+  font-family: var(--mono);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Shared controls */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line3);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--line5);
+  color: var(--text);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.btn.ghost:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--line2);
+}
+.btn.sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.btn.lg {
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.btn.icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border-color: var(--line2);
+  color: var(--muted);
+}
+.input,
+.select {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line3);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13.5px;
+  width: 100%;
+}
+.select {
+  appearance: none;
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--faint) 50%),
+    linear-gradient(135deg, var(--faint) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 16px,
+    calc(100% - 11px) 16px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.select.sm,
+.input.sm {
+  height: 32px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.select.sm {
+  background-position:
+    calc(100% - 16px) 13px,
+    calc(100% - 11px) 13px;
+}
+.input:focus,
+.select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.eyebrow {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 500;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: var(--mono);
+  background: var(--raised);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.badge.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.badge.accent {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.badge.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--bg);
+  gap: 2px;
+}
+.seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--chip);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.switch {
+  width: 32px;
+  height: 18px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line4);
+  display: inline-flex;
+  flex: none;
+}
+.switch span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted2);
+  transition: transform 0.15s;
+}
+.switch[aria-checked='true'] {
+  background: var(--accent);
+}
+.switch[aria-checked='true'] span {
+  background: var(--on-accent);
+  transform: translateX(14px);
+}
+.check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  flex: none;
+  margin: 0;
+}
+.scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line4) transparent;
+}
+.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.alert.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.alert.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.alert.info {
+  background: var(--raised);
+  color: var(--muted);
+}
+.alert.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+/* MapLibre attribution in theme colors */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: var(--overlay) !important;
+}
+.maplibregl-ctrl-attrib-inner,
+.maplibregl-ctrl-attrib-inner a {
+  color: var(--faint) !important;
+  font-size: 11px;
+}
+.seg button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.mini {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--faint);
+  flex: none;
+}
+.mini:hover {
+  background: var(--raised);
+  color: var(--text);
+}

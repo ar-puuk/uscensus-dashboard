@@ -1,0 +1,594 @@
+import { CATALOG, DEFAULT_ON, KEYLESS, PRESETS, columnCount } from './catalog'
+import { loadKey, saveKey, verifyKey, latestAcsYear } from './census'
+import { query, warmUp } from './db'
+import { loadMine, saveMine } from './builder'
+import { findOverlaps, prepareBlockGroups, prepareGeography, run as runPipeline, type Geography, type Overlap, type RunResult } from './pipeline'
+import { shortNames } from './writers'
+import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
+import { recipeJson, type ExportContext } from './export'
+import { KeyError } from './fetcher'
+import type { RunOptions, VariableDef, Weight } from './types'
+
+export type Step = 'start' | 'zones' | 'sources' | 'variables' | 'builder' | 'review' | 'export'
+export const STEPS: { id: Step; title: string; sub: string }[] = [
+  { id: 'zones', title: 'Zones', sub: 'Upload TAZ / MAZ layer' },
+  { id: 'sources', title: 'Year & sources', sub: 'Vintage and Census key' },
+  { id: 'variables', title: 'Variables', sub: 'Pick from the catalog' },
+  { id: 'review', title: 'Review', sub: 'Map, QA and control totals' },
+  { id: 'export', title: 'Export', sub: 'Any GIS format' },
+]
+
+export type KeyState = 'none' | 'unverified' | 'checking' | 'ok' | 'bad'
+
+/** Data sets that only the Census API (with a key) can provide. */
+export const needsKey = (d: VariableDef) => d.dataset === 'acs5' || d.dataset === 'dec2020'
+
+/** Keyless stand-ins used when there is no key (TIGERweb block counts). */
+const SUBSTITUTES: Record<string, string> = { pop: 'pop_tiger', du: 'du_tiger' }
+
+export interface Toast {
+  id: number
+  kind: 'ok' | 'warn' | 'bad' | 'info'
+  text: string
+}
+
+export type SourceId = 'acs5' | 'dec2020' | 'nces-public' | 'nces-private' | 'nces-college'
+
+/** Which source switch a definition belongs to. */
+export function sourceOf(d: VariableDef): SourceId {
+  if (d.dataset === 'nces') return d.table.includes('PRIVATE') ? 'nces-private' : d.table.includes('POSTSECONDARY') ? 'nces-college' : 'nces-public'
+  return d.dataset === 'tiger' ? 'dec2020' : d.dataset
+}
+
+export interface ZoneStat {
+  blocks: number
+  bgs: number
+  county: string
+  pop: number
+  hu: number
+}
+
+export interface Naming {
+  prefix: string
+  suffix: string
+  /** Upper case, 10 characters or fewer: names survive a Shapefile unchanged. */
+  shpSafe: boolean
+}
+
+const OPTIONS_STORE = 'zds.options'
+const loadPrefs = (): { options?: Partial<RunOptions>; naming?: Partial<Naming> } => {
+  try {
+    return JSON.parse(localStorage.getItem(OPTIONS_STORE) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+
+export interface ZoneArea {
+  zid: number
+  km2: number
+}
+
+/** Spherical polygon area in km² (rings in lon/lat), enough for density shading. */
+function sphericalKm2(g: GeoJSON.Geometry | null): number {
+  if (!g) return 0
+  const R = 6378.137
+  const ring = (r: number[][]) => {
+    let a = 0
+    for (let i = 0; i < r.length - 1; i++) {
+      const [x1, y1] = r[i]
+      const [x2, y2] = r[i + 1]
+      a += ((x2 - x1) * Math.PI) / 180 * (2 + Math.sin((y1 * Math.PI) / 180) + Math.sin((y2 * Math.PI) / 180))
+    }
+    return Math.abs((a * R * R) / 2)
+  }
+  const poly = (p: number[][][]) => p.reduce((s, r, i) => s + (i ? -1 : 1) * ring(r), 0)
+  if (g.type === 'Polygon') return poly(g.coordinates)
+  if (g.type === 'MultiPolygon') return g.coordinates.reduce((s, p) => s + poly(p), 0)
+  return 0
+}
+
+class AppState {
+  basemap = $state<'auto' | 'dark' | 'light' | 'streets' | 'none'>((localStorage.getItem('zds.basemap') as 'auto') ?? 'auto')
+  theme = $state<'dark' | 'light'>((localStorage.getItem('zds.theme') as 'dark' | 'light') ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'))
+  step = $state<Step>('start')
+  /** Project name shown in the top bar and saved in recipes; defaults to the zone file's name. */
+  project = $state('')
+  engine = $state<'loading' | 'ready' | 'error'>('loading')
+  engineError = $state('')
+
+  // Zones
+  zones = $state.raw<ZoneSummary | null>(null)
+  zonesGj = $state.raw<GeoJSON.FeatureCollection | null>(null)
+  zoneArea = $state.raw<Map<number, number>>(new Map())
+  zonesBusy = $state(false)
+  zonesError = $state('')
+  idField = $state('')
+  keepFields = $state<string[]>([])
+  zonesToken = $state(0)
+  /** Optional parent zone field (MAZ → TAZ): kept in the output, and a roll-up table is added to the bundle. */
+  parentField = $state('')
+
+  // Geography read in the background after upload
+  geo = $state.raw<Geography | null>(null)
+  geoBusy = $state(false)
+  geoError = $state('')
+  geoStage = $state('')
+  zoneStats = $state.raw<Map<number, ZoneStat>>(new Map())
+  overlaps = $state.raw<Overlap[]>([])
+  repairedIds = $state.raw<number[]>([])
+  /** Zones to outline on the map (from a "View" or "Show on map" action). */
+  highlight = $state.raw<{ ids: number[]; label: string } | null>(null)
+
+  // Year and key
+  year = $state(2024)
+  latestYear = $state(2024)
+  key = $state(loadKey())
+  keyState = $state<KeyState>(loadKey() ? 'unverified' : 'none')
+  rememberKey = $state(!!loadKey())
+
+  // Variables
+  mine = $state<VariableDef[]>(loadMine())
+  selected = $state<string[]>([...DEFAULT_ON])
+  weights = $state<Record<string, Weight>>({})
+  editing = $state.raw<VariableDef | null>(null)
+  /** Sources switched off on the Year & sources step; their variables are skipped. */
+  sourcesOff = $state<SourceId[]>([])
+  options = $state<RunOptions>({ allocation: 'block', moe: false, integerize: false, pep: false, ...loadPrefs().options })
+  naming = $state<Naming>({ prefix: '', suffix: '', shpSafe: false, ...loadPrefs().naming })
+  pendingRecipe: { idField?: string; keepFields?: string[] } | null = null
+
+  // Run
+  running = $state(false)
+  progress = $state<string[]>([])
+  runError = $state('')
+  result = $state.raw<RunResult | null>(null)
+  /** Blocks in the counties read that fall in no zone (after a run). */
+  outside = $state.raw<{ blocks: number; pop: number; hu: number } | null>(null)
+  resultSig = $state('')
+  /** Columns in the result table, in order (id and kept fields first). */
+  resultCols = $state<string[]>([])
+
+  toasts = $state<Toast[]>([])
+  #toastId = 0
+
+  constructor() {
+    $effect.root(() => {
+      $effect(() => {
+        document.documentElement.dataset.theme = this.theme
+        localStorage.setItem('zds.theme', this.theme)
+      })
+      $effect(() => {
+        localStorage.setItem('zds.basemap', this.basemap)
+      })
+      $effect(() => {
+        localStorage.setItem(OPTIONS_STORE, JSON.stringify({ options: this.options, naming: this.naming }))
+      })
+    })
+    warmUp()
+      .then(() => (this.engine = 'ready'))
+      .catch((e) => {
+        this.engine = 'error'
+        this.engineError = String(e?.message ?? e)
+      })
+    latestAcsYear()
+      .then((y) => {
+        this.latestYear = y
+        if (this.year > y) this.year = y
+      })
+      .catch(() => {})
+  }
+
+  get projectName() {
+    return this.project.trim() || this.zones?.fileName.replace(/\.[^.]+$/, '') || 'Untitled project'
+  }
+
+  get hasKey() {
+    return this.keyState === 'ok' || this.keyState === 'unverified'
+  }
+
+  get allDefs(): VariableDef[] {
+    return [...CATALOG, ...this.mine]
+  }
+
+  /** Definitions that will be run: weight overrides, keyless substitutes and column naming applied. */
+  get chosen(): VariableDef[] {
+    return this.applyNaming(this.chosenRaw)
+  }
+
+  /** Output names after the prefix, suffix and Shapefile-safe options. */
+  applyNaming(defs: VariableDef[]): VariableDef[] {
+    const { prefix, suffix, shpSafe } = this.naming
+    if (!prefix && !suffix && !shpSafe) return defs
+    const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, '')
+    let names = defs.flatMap((d) => d.columns.map((c) => clean(prefix) + c.name + clean(suffix)))
+    if (shpSafe) {
+      const extras = defs.some((d) => d.shares || (d.dataset === 'acs5' && (d.moe || this.options.moe)))
+      names = shortNames(names.map((n) => n.toUpperCase()), extras ? 7 : 10)
+    }
+    let i = 0
+    return defs.map((d) => ({ ...d, columns: d.columns.map((c) => ({ ...c, name: names[i++] })) }))
+  }
+
+  get chosenRaw(): VariableDef[] {
+    const out: VariableDef[] = []
+    for (const id of this.selected) {
+      const d = this.allDefs.find((x) => x.id === id)
+      if (!d || this.sourcesOff.includes(sourceOf(d))) continue
+      if (needsKey(d) && !this.hasKey) {
+        const sub = SUBSTITUTES[d.id] && KEYLESS.find((k) => k.id === SUBSTITUTES[d.id])
+        if (sub) out.push(sub)
+        continue
+      }
+      out.push(this.weights[d.id] ? { ...d, weight: this.weights[d.id] } : d)
+    }
+    return out
+  }
+
+  /** Selected definitions that cannot run without a key (and have no keyless stand-in). */
+  get blocked(): VariableDef[] {
+    if (this.hasKey) return []
+    return this.selected
+      .map((id) => this.allDefs.find((x) => x.id === id))
+      .filter((d): d is VariableDef => !!d && !this.sourcesOff.includes(sourceOf(d)) && needsKey(d) && !SUBSTITUTES[d.id])
+  }
+
+  /** Share, margin-of-error and derived columns a definition adds. */
+  extraColumns(d: VariableDef): string[] {
+    const out: string[] = []
+    const census = /^[A-Z]+\d+[A-Z]?$/.test(d.table) && (d.dataset === 'acs5' || d.dataset === 'dec2020')
+    if (d.shares && census) for (const c of d.columns) if (!(c.terms.length === 1 && /_001[EN]$/.test(c.terms[0].v))) out.push(`${c.name}_SH`)
+    if (d.dataset === 'acs5' && (d.moe || this.options.moe)) for (const c of d.columns) out.push(`${c.name}_M`)
+    for (const f of d.derived ?? []) out.push(f.name)
+    return out
+  }
+
+  get columnCount() {
+    return columnCount(this.chosen) + this.chosen.reduce((n, d) => n + this.extraColumns(d).length, 0)
+  }
+
+  get runSig() {
+    return JSON.stringify([this.zonesToken, this.year, this.hasKey, this.idField, this.keepFields, this.parentField, this.options, this.chosen.map((d) => [d.id, d.weight, d.columns, d.shares, d.moe])])
+  }
+
+  get stale() {
+    return !this.result || this.resultSig !== this.runSig
+  }
+
+  get duplicateColumns(): string[] {
+    const names = [...this.outKeep, this.idField, ...this.chosen.flatMap((d) => d.columns.map((c) => c.name))]
+    return [...new Set(names.filter((n, i) => names.indexOf(n) !== i))]
+  }
+
+  get warnings(): string[] {
+    const r = this.result
+    if (!r) return []
+    const w = [...r.notes]
+    const o = this.outside
+    if (o && o.pop + o.hu > 0) w.unshift(`${o.pop.toLocaleString()} people and ${o.hu.toLocaleString()} housing units sit in ${o.blocks.toLocaleString()} blocks outside every zone, in the counties read.`)
+    for (const c of r.columns) if (c.unallocated > 0.5) w.push(`${c.name}: ${Math.round(c.unallocated).toLocaleString()} could not be split to blocks (block groups with zero weight).`)
+    for (const p of r.parts) if (p.zonesOk < p.zones) w.push(`${p.label}: parts do not add up to the table total in ${p.zones - p.zonesOk} zones.`)
+    if (this.overlaps.length) w.push(`${this.overlaps.length} pairs of zones overlap; blocks in the overlap count toward one zone only.`)
+    return w
+  }
+
+  /** Original fields written to the output: the kept ones plus the parent zone field. */
+  get outKeep(): string[] {
+    const k = this.keepFields.filter((f) => f !== this.idField)
+    return this.parentField && this.parentField !== this.idField && !k.includes(this.parentField) ? [this.parentField, ...k] : k
+  }
+
+  stepDone(s: Step): boolean {
+    switch (s) {
+      case 'zones':
+        return !!this.zones
+      case 'sources':
+        return !!this.zones && this.step !== 'zones' && this.step !== 'start' && this.step !== 'sources'
+      case 'variables':
+        return !!this.result && !this.stale
+      case 'review':
+        return !!this.result && !this.stale && this.step === 'export'
+      default:
+        return false
+    }
+  }
+
+  canGo(s: Step): boolean {
+    if (s === 'start' || s === 'zones') return true
+    if (!this.zones) return false
+    if (s === 'export') return !!this.result && !this.stale
+    return true
+  }
+
+  go(s: Step) {
+    if (!this.canGo(s)) return
+    this.step = s
+    if (s === 'review' && this.stale && !this.running) this.run()
+  }
+
+  toast(kind: Toast['kind'], text: string, ms = 5000) {
+    const id = ++this.#toastId
+    this.toasts = [...this.toasts, { id, kind, text }]
+    setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), ms)
+  }
+
+  // ------------------------------------------------------------ Zones
+
+  async loadZones(files: File[]) {
+    if (!files.length) return
+    this.zonesBusy = true
+    this.zonesError = ''
+    try {
+      const s = await importZones(files)
+      const id = this.pendingRecipe?.idField && s.fields.some((f) => f.name === this.pendingRecipe!.idField) ? this.pendingRecipe.idField : (s.idCandidates[0] ?? s.fields[0]?.name ?? '')
+      this.idField = id
+      this.keepFields = (this.pendingRecipe?.keepFields ?? []).filter((k) => k !== id && s.fields.some((f) => f.name === k))
+      this.pendingRecipe = null
+      this.zones = s
+      this.zonesToken++
+      this.parentField = ''
+      this.result = null
+      this.outside = null
+      this.highlight = null
+      await this.refreshZoneGeo()
+      this.step = 'zones'
+      this.readGeography()
+    } catch (e) {
+      this.zonesError = String((e as Error)?.message ?? e)
+    } finally {
+      this.zonesBusy = false
+    }
+  }
+
+  async refreshZoneGeo() {
+    if (!this.zones) return
+    const extra = this.zones.fields.map((f) => f.name).filter((n) => n !== this.idField).slice(0, 6)
+    const gj = await zonesGeoJson(this.idField, extra)
+    this.zoneArea = new Map(gj.features.map((f) => [Number(f.id), sphericalKm2(f.geometry)]))
+    this.zonesGj = gj
+  }
+
+  get geoKey() {
+    return `zones-${this.zonesToken}`
+  }
+
+  /** Counties, blocks, zone stats and overlap checks, read in the background right after upload. */
+  async readGeography() {
+    if (!this.zones) return
+    const token = this.zonesToken
+    this.geo = null
+    this.geoError = ''
+    this.geoBusy = true
+    this.zoneStats = new Map()
+    this.overlaps = []
+    query(`SELECT _zid FROM zones WHERE _repaired`).then((r) => token === this.zonesToken && (this.repairedIds = r.map((x) => Number(x._zid))))
+    findOverlaps()
+      .then((o) => token === this.zonesToken && (this.overlaps = o))
+      .catch(() => {})
+    try {
+      const g = await prepareGeography(this.geoKey, this.zones.bbox, (stage, detail) => (this.geoStage = detail ? `${stage} · ${detail}` : stage))
+      if (token !== this.zonesToken) return
+      const rows = await query(`SELECT * FROM zone_stats`)
+      const names = new Map(g.counties.map((c) => [c.state + c.county, c.name]))
+      this.zoneStats = new Map(rows.map((r) => [Number(r._zid), { blocks: Number(r.blocks), bgs: Number(r.bgs), county: names.get(String(r.county5)) ?? String(r.county5), pop: Number(r.pop), hu: Number(r.hu) }]))
+      this.geo = g
+    } catch (e) {
+      if (token === this.zonesToken) this.geoError = String((e as Error)?.message ?? e)
+    } finally {
+      if (token === this.zonesToken) this.geoBusy = false
+    }
+  }
+
+  /** Block internal points as GeoJSON for the map (outside = not in any zone). */
+  async blocksGeoJson(): Promise<GeoJSON.FeatureCollection> {
+    await prepareGeography(this.geoKey, this.zones!.bbox)
+    const rows = await query(`SELECT geoid, ST_X(pt) AS x, ST_Y(pt) AS y, pop, hu, _zid IS NULL AS outside FROM blocks`)
+    return {
+      type: 'FeatureCollection',
+      features: rows.map((r) => ({
+        type: 'Feature',
+        properties: { geoid: String(r.geoid), pop: Number(r.pop), hu: Number(r.hu), outside: !!r.outside },
+        geometry: { type: 'Point', coordinates: [Number(r.x), Number(r.y)] },
+      })),
+    }
+  }
+
+  /** 2020 block-group outlines as GeoJSON for the map. */
+  async blockGroupsGeoJson(): Promise<GeoJSON.FeatureCollection> {
+    const g = await prepareGeography(this.geoKey, this.zones!.bbox)
+    await prepareBlockGroups(this.geoKey, g.counties)
+    const rows = await query(`SELECT bg, ST_AsGeoJSON(geom) AS gj FROM bg_poly`)
+    return {
+      type: 'FeatureCollection',
+      features: rows.map((r) => ({ type: 'Feature', properties: { bg: String(r.bg) }, geometry: JSON.parse(String(r.gj)) })),
+    }
+  }
+
+  async loadSample() {
+    this.zonesBusy = true
+    try {
+      const res = await fetch(new URL('samples/slco_tracts_2020.zip', document.baseURI))
+      if (!res.ok) throw new Error(`Sample: HTTP ${res.status}`)
+      const file = new File([await res.arrayBuffer()], 'slco_tracts_2020.zip')
+      await this.loadZones([file])
+    } catch (e) {
+      this.zonesError = String((e as Error)?.message ?? e)
+      this.zonesBusy = false
+    }
+  }
+
+  async setIdField(f: string) {
+    this.idField = f
+    this.keepFields = this.keepFields.filter((k) => k !== f)
+    await this.refreshZoneGeo()
+  }
+
+  get idUnique(): boolean {
+    return !!this.zones?.fields.find((f) => f.name === this.idField)?.unique
+  }
+
+  // ------------------------------------------------------------ Key
+
+  async checkKey() {
+    const k = this.key.trim()
+    if (!k) {
+      this.keyState = 'none'
+      saveKey('', false)
+      return
+    }
+    this.keyState = 'checking'
+    try {
+      const ok = await verifyKey(k)
+      this.keyState = ok ? 'ok' : 'bad'
+      if (ok) saveKey(k, this.rememberKey)
+    } catch {
+      this.keyState = 'bad'
+    }
+  }
+
+  setKey(k: string) {
+    this.key = k
+    this.keyState = k.trim() ? 'unverified' : 'none'
+  }
+
+  // ------------------------------------------------------------ Variables
+
+  toggle(id: string, on?: boolean) {
+    const has = this.selected.includes(id)
+    const want = on ?? !has
+    if (want && !has) this.selected = [...this.selected, id]
+    if (!want && has) this.selected = this.selected.filter((s) => s !== id)
+  }
+
+  applyPreset(name: string) {
+    this.selected = [...(PRESETS[name] ?? []), ...this.selected.filter((id) => this.mine.some((m) => m.id === id))]
+  }
+
+  saveCustom(def: VariableDef) {
+    this.mine = [...this.mine.filter((d) => d.id !== def.id), def]
+    saveMine(this.mine)
+    this.toggle(def.id, true)
+  }
+
+  removeCustom(id: string) {
+    this.mine = this.mine.filter((d) => d.id !== id)
+    saveMine(this.mine)
+    this.toggle(id, false)
+  }
+
+  openBuilder(def: VariableDef | null) {
+    this.editing = def
+    this.step = 'builder'
+  }
+
+  // ------------------------------------------------------------ Run
+
+  async run() {
+    if (!this.zones || this.running) return
+    this.running = true
+    this.runError = ''
+    this.progress = []
+    const sig = this.runSig
+    try {
+      const res = await runPipeline(
+        {
+          defs: this.chosen,
+          year: this.year,
+          key: this.hasKey ? this.key.trim() : '',
+          bbox: this.zones.bbox,
+          idField: this.idField,
+          keepFields: this.outKeep,
+          geoKey: this.geoKey,
+          options: $state.snapshot(this.options),
+        },
+        (stage, detail) => (this.progress = [...this.progress, detail ? `${stage} · ${detail}` : stage]),
+      )
+      const [o] = await query(`SELECT count(*) AS n, sum(pop) AS pop, sum(hu) AS hu FROM blocks WHERE _zid IS NULL`)
+      this.outside = { blocks: Number(o.n), pop: Number(o.pop ?? 0), hu: Number(o.hu ?? 0) }
+      const desc = await query(`DESCRIBE SELECT * EXCLUDE (geom, _zid) FROM result`)
+      this.resultCols = desc.map((d) => String(d.column_name))
+      this.result = res
+      this.resultSig = sig
+      if (this.keyState === 'unverified') this.keyState = 'ok'
+    } catch (e) {
+      if (e instanceof KeyError) {
+        this.keyState = 'bad'
+        this.runError = 'The Census API did not accept the key. Check it on the Year & sources step.'
+      } else {
+        this.runError = String((e as Error)?.message ?? e)
+      }
+    } finally {
+      this.running = false
+    }
+  }
+
+  exportContext(): ExportContext | null {
+    if (!this.result || !this.zones) return null
+    return { defs: this.chosen, run: this.result, year: this.year, idField: this.idField, keepFields: this.outKeep, zoneFile: this.zones.fileName, parentField: this.parentField || undefined }
+  }
+
+  // ------------------------------------------------------------ Recipes
+
+  recipe(): string {
+    const ctx = this.exportContext()
+    const prefs = { project: this.project.trim() || undefined, sourcesOff: this.sourcesOff, definitions: this.chosenRaw, selected: this.selected, weights: this.weights, options: this.options, naming: this.naming, parentField: this.parentField || undefined }
+    if (ctx) return recipeJson(ctx, prefs)
+    return JSON.stringify(
+      {
+        app: 'zone-data-studio',
+        version: 1,
+        created: new Date().toISOString(),
+        year: this.year,
+        zones: this.zones ? { file: this.zones.fileName, idField: this.idField, keepFields: this.keepFields } : null,
+        ...prefs,
+        variables: this.chosen,
+      },
+      null,
+      2,
+    )
+  }
+
+  async openRecipe(file: File) {
+    try {
+      const r = JSON.parse(await file.text())
+      const defs: VariableDef[] = Array.isArray(r.definitions) ? r.definitions : r.variables
+      if (!Array.isArray(defs)) throw new Error('This file is not a Zone Data Studio recipe.')
+      const custom = defs.filter((d) => d.custom)
+      for (const d of custom) this.mine = [...this.mine.filter((m) => m.id !== d.id), d]
+      saveMine(this.mine)
+      const ids: string[] = Array.isArray(r.selected) ? r.selected : defs.map((d) => d.id)
+      this.selected = ids.map((id) => Object.entries(SUBSTITUTES).find(([, v]) => v === id)?.[0] ?? id).filter((id) => this.allDefs.some((d) => d.id === id))
+      if (r.weights) this.weights = r.weights
+      if (typeof r.project === 'string') this.project = r.project
+      if (Array.isArray(r.sourcesOff)) this.sourcesOff = r.sourcesOff
+      if (r.options) this.options = { ...this.options, ...r.options }
+      if (r.naming) this.naming = { ...this.naming, ...r.naming }
+      if (Number.isFinite(r.year)) this.year = Math.min(r.year, this.latestYear)
+      if (r.zones?.idField) {
+        if (this.zones && this.zones.fields.some((f) => f.name === r.zones.idField)) this.idField = r.zones.idField
+        else this.pendingRecipe = { idField: r.zones.idField, keepFields: r.zones.keepFields }
+      }
+      this.toast('ok', `Recipe loaded: ${this.selected.length} variables, ${this.year}.${this.zones ? '' : ' Now add the zones.'}`)
+    } catch (e) {
+      this.toast('bad', String((e as Error)?.message ?? e))
+    }
+  }
+}
+
+export const app = new AppState()
+
+/** Download text or bytes as a file. */
+export function saveFile(data: BlobPart, name: string, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
+
+export const fmtNum = (n: number | null | undefined, digits = 0) =>
+  n == null || !Number.isFinite(n) ? '–' : n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
+
+export const compactNum = (n: number) =>
+  Math.abs(n) >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : Math.abs(n) >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : `${+n.toFixed(n < 10 ? 1 : 0)}`

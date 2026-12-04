@@ -1,0 +1,666 @@
+{
+"B01001": [
+{
+"name": "B01001_001E",
+"label": "Estimate!!Total:"
+},
+{
+"name": "B01001_002E",
+"label": "Estimate!!Total:!!Male:"
+},
+{
+"name": "B01001_003E",
+"label": "Estimate!!Total:!!Male:!!Under 5 years"
+},
+{
+"name": "B01001_004E",
+"label": "Estimate!!Total:!!Male:!!5 to 9 years"
+},
+{
+"name": "B01001_005E",
+"label": "Estimate!!Total:!!Male:!!10 to 14 years"
+},
+{
+"name": "B01001_006E",
+"label": "Estimate!!Total:!!Male:!!15 to 17 years"
+},
+{
+"name": "B01001_007E",
+"label": "Estimate!!Total:!!Male:!!18 and 19 years"
+},
+{
+"name": "B01001_008E",
+"label": "Estimate!!Total:!!Male:!!20 years"
+},
+{
+"name": "B01001_009E",
+"label": "Estimate!!Total:!!Male:!!21 years"
+},
+{
+"name": "B01001_010E",
+"label": "Estimate!!Total:!!Male:!!22 to 24 years"
+},
+{
+"name": "B01001_011E",
+"label": "Estimate!!Total:!!Male:!!25 to 29 years"
+},
+{
+"name": "B01001_012E",
+"label": "Estimate!!Total:!!Male:!!30 to 34 years"
+},
+{
+"name": "B01001_013E",
+"label": "Estimate!!Total:!!Male:!!35 to 39 years"
+},
+{
+"name": "B01001_014E",
+"label": "Estimate!!Total:!!Male:!!40 to 44 years"
+},
+{
+"name": "B01001_015E",
+"label": "Estimate!!Total:!!Male:!!45 to 49 years"
+},
+{
+"name": "B01001_016E",
+"label": "Estimate!!Total:!!Male:!!50 to 54 years"
+},
+{
+"name": "B01001_017E",
+"label": "Estimate!!Total:!!Male:!!55 to 59 years"
+},
+{
+"name": "B01001_018E",
+"label": "Estimate!!Total:!!Male:!!60 and 61 years"
+},
+{
+"name": "B01001_019E",
+"label": "Estimate!!Total:!!Male:!!62 to 64 years"
+},
+{
+"name": "B01001_020E",
+"label": "Estimate!!Total:!!Male:!!65 and 66 years"
+},
+{
+"name": "B01001_021E",
+"label": "Estimate!!Total:!!Male:!!67 to 69 years"
+},
+{
+"name": "B01001_022E",
+"label": "Estimate!!Total:!!Male:!!70 to 74 years"
+},
+{
+"name": "B01001_023E",
+"label": "Estimate!!Total:!!Male:!!75 to 79 years"
+},
+{
+"name": "B01001_024E",
+"label": "Estimate!!Total:!!Male:!!80 to 84 years"
+},
+{
+"name": "B01001_025E",
+"label": "Estimate!!Total:!!Male:!!85 years and over"
+},
+{
+"name": "B01001_026E",
+"label": "Estimate!!Total:!!Female:"
+},
+{
+"name": "B01001_027E",
+"label": "Estimate!!Total:!!Female:!!Under 5 years"
+},
+{
+"name": "B01001_028E",
+"label": "Estimate!!Total:!!Female:!!5 to 9 years"
+},
+{
+"name": "B01001_029E",
+"label": "Estimate!!Total:!!Female:!!10 to 14 years"
+},
+{
+"name": "B01001_030E",
+"label": "Estimate!!Total:!!Female:!!15 to 17 years"
+},
+{
+"name": "B01001_031E",
+"label": "Estimate!!Total:!!Female:!!18 and 19 years"
+},
+{
+"name": "B01001_032E",
+"label": "Estimate!!Total:!!Female:!!20 years"
+},
+{
+"name": "B01001_033E",
+"label": "Estimate!!Total:!!Female:!!21 years"
+},
+{
+"name": "B01001_034E",
+"label": "Estimate!!Total:!!Female:!!22 to 24 years"
+},
+{
+"name": "B01001_035E",
+"label": "Estimate!!Total:!!Female:!!25 to 29 years"
+},
+{
+"name": "B01001_036E",
+"label": "Estimate!!Total:!!Female:!!30 to 34 years"
+},
+{
+"name": "B01001_037E",
+"label": "Estimate!!Total:!!Female:!!35 to 39 years"
+},
+{
+"name": "B01001_038E",
+"label": "Estimate!!Total:!!Female:!!40 to 44 years"
+},
+{
+"name": "B01001_039E",
+"label": "Estimate!!Total:!!Female:!!45 to 49 years"
+},
+{
+"name": "B01001_040E",
+"label": "Estimate!!Total:!!Female:!!50 to 54 years"
+},
+{
+"name": "B01001_041E",
+"label": "Estimate!!Total:!!Female:!!55 to 59 years"
+},
+{
+"name": "B01001_042E",
+"label": "Estimate!!Total:!!Female:!!60 and 61 years"
+},
+{
+"name": "B01001_043E",
+"label": "Estimate!!Total:!!Female:!!62 to 64 years"
+},
+{
+"name": "B01001_044E",
+"label": "Estimate!!Total:!!Female:!!65 and 66 years"
+},
+{
+"name": "B01001_045E",
+"label": "Estimate!!Total:!!Female:!!67 to 69 years"
+},
+{
+"name": "B01001_046E",
+"label": "Estimate!!Total:!!Female:!!70 to 74 years"
+},
+{
+"name": "B01001_047E",
+"label": "Estimate!!Total:!!Female:!!75 to 79 years"
+},
+{
+"name": "B01001_048E",
+"label": "Estimate!!Total:!!Female:!!80 to 84 years"
+},
+{
+"name": "B01001_049E",
+"label": "Estimate!!Total:!!Female:!!85 years and over"
+}
+],
+"B08201": [
+{
+"name": "B08201_001E",
+"label": "Estimate!!Total:"
+},
+{
+"name": "B08201_002E",
+"label": "Estimate!!Total:!!No vehicle available"
+},
+{
+"name": "B08201_003E",
+"label": "Estimate!!Total:!!1 vehicle available"
+},
+{
+"name": "B08201_004E",
+"label": "Estimate!!Total:!!2 vehicles available"
+},
+{
+"name": "B08201_005E",
+"label": "Estimate!!Total:!!3 vehicles available"
+},
+{
+"name": "B08201_006E",
+"label": "Estimate!!Total:!!4 or more vehicles available"
+},
+{
+"name": "B08201_007E",
+"label": "Estimate!!Total:!!1-person household:"
+},
+{
+"name": "B08201_008E",
+"label": "Estimate!!Total:!!1-person household:!!No vehicle available"
+},
+{
+"name": "B08201_009E",
+"label": "Estimate!!Total:!!1-person household:!!1 vehicle available"
+},
+{
+"name": "B08201_010E",
+"label": "Estimate!!Total:!!1-person household:!!2 vehicles available"
+},
+{
+"name": "B08201_011E",
+"label": "Estimate!!Total:!!1-person household:!!3 vehicles available"
+},
+{
+"name": "B08201_012E",
+"label": "Estimate!!Total:!!1-person household:!!4 or more vehicles available"
+},
+{
+"name": "B08201_013E",
+"label": "Estimate!!Total:!!2-person household:"
+},
+{
+"name": "B08201_014E",
+"label": "Estimate!!Total:!!2-person household:!!No vehicle available"
+},
+{
+"name": "B08201_015E",
+"label": "Estimate!!Total:!!2-person household:!!1 vehicle available"
+},
+{
+"name": "B08201_016E",
+"label": "Estimate!!Total:!!2-person household:!!2 vehicles available"
+},
+{
+"name": "B08201_017E",
+"label": "Estimate!!Total:!!2-person household:!!3 vehicles available"
+},
+{
+"name": "B08201_018E",
+"label": "Estimate!!Total:!!2-person household:!!4 or more vehicles available"
+},
+{
+"name": "B08201_019E",
+"label": "Estimate!!Total:!!3-person household:"
+},
+{
+"name": "B08201_020E",
+"label": "Estimate!!Total:!!3-person household:!!No vehicle available"
+},
+{
+"name": "B08201_021E",
+"label": "Estimate!!Total:!!3-person household:!!1 vehicle available"
+},
+{
+"name": "B08201_022E",
+"label": "Estimate!!Total:!!3-person household:!!2 vehicles available"
+},
+{
+"name": "B08201_023E",
+"label": "Estimate!!Total:!!3-person household:!!3 vehicles available"
+},
+{
+"name": "B08201_024E",
+"label": "Estimate!!Total:!!3-person household:!!4 or more vehicles available"
+},
+{
+"name": "B08201_025E",
+"label": "Estimate!!Total:!!4-or-more-person household:"
+},
+{
+"name": "B08201_026E",
+"label": "Estimate!!Total:!!4-or-more-person household:!!No vehicle available"
+},
+{
+"name": "B08201_027E",
+"label": "Estimate!!Total:!!4-or-more-person household:!!1 vehicle available"
+},
+{
+"name": "B08201_028E",
+"label": "Estimate!!Total:!!4-or-more-person household:!!2 vehicles available"
+},
+{
+"name": "B08201_029E",
+"label": "Estimate!!Total:!!4-or-more-person household:!!3 vehicles available"
+},
+{
+"name": "B08201_030E",
+"label": "Estimate!!Total:!!4-or-more-person household:!!4 or more vehicles available"
+}
+],
+"B19001": [
+{
+"name": "B19001_001E",
+"label": "Estimate!!Total:"
+},
+{
+"name": "B19001_002E",
+"label": "Estimate!!Total:!!Less than $10,000"
+},
+{
+"name": "B19001_003E",
+"label": "Estimate!!Total:!!$10,000 to $14,999"
+},
+{
+"name": "B19001_004E",
+"label": "Estimate!!Total:!!$15,000 to $19,999"
+},
+{
+"name": "B19001_005E",
+"label": "Estimate!!Total:!!$20,000 to $24,999"
+},
+{
+"name": "B19001_006E",
+"label": "Estimate!!Total:!!$25,000 to $29,999"
+},
+{
+"name": "B19001_007E",
+"label": "Estimate!!Total:!!$30,000 to $34,999"
+},
+{
+"name": "B19001_008E",
+"label": "Estimate!!Total:!!$35,000 to $39,999"
+},
+{
+"name": "B19001_009E",
+"label": "Estimate!!Total:!!$40,000 to $44,999"
+},
+{
+"name": "B19001_010E",
+"label": "Estimate!!Total:!!$45,000 to $49,999"
+},
+{
+"name": "B19001_011E",
+"label": "Estimate!!Total:!!$50,000 to $59,999"
+},
+{
+"name": "B19001_012E",
+"label": "Estimate!!Total:!!$60,000 to $74,999"
+},
+{
+"name": "B19001_013E",
+"label": "Estimate!!Total:!!$75,000 to $99,999"
+},
+{
+"name": "B19001_014E",
+"label": "Estimate!!Total:!!$100,000 to $124,999"
+},
+{
+"name": "B19001_015E",
+"label": "Estimate!!Total:!!$125,000 to $149,999"
+},
+{
+"name": "B19001_016E",
+"label": "Estimate!!Total:!!$150,000 to $199,999"
+},
+{
+"name": "B19001_017E",
+"label": "Estimate!!Total:!!$200,000 or more"
+}
+],
+"B25034": [
+{
+"name": "B25034_001E",
+"label": "Estimate!!Total:"
+},
+{
+"name": "B25034_002E",
+"label": "Estimate!!Total:!!Built 2020 or later"
+},
+{
+"name": "B25034_003E",
+"label": "Estimate!!Total:!!Built 2010 to 2019"
+},
+{
+"name": "B25034_004E",
+"label": "Estimate!!Total:!!Built 2000 to 2009"
+},
+{
+"name": "B25034_005E",
+"label": "Estimate!!Total:!!Built 1990 to 1999"
+},
+{
+"name": "B25034_006E",
+"label": "Estimate!!Total:!!Built 1980 to 1989"
+},
+{
+"name": "B25034_007E",
+"label": "Estimate!!Total:!!Built 1970 to 1979"
+},
+{
+"name": "B25034_008E",
+"label": "Estimate!!Total:!!Built 1960 to 1969"
+},
+{
+"name": "B25034_009E",
+"label": "Estimate!!Total:!!Built 1950 to 1959"
+},
+{
+"name": "B25034_010E",
+"label": "Estimate!!Total:!!Built 1940 to 1949"
+},
+{
+"name": "B25034_011E",
+"label": "Estimate!!Total:!!Built 1939 or earlier"
+}
+],
+"P12": [
+{
+"name": "P12_001N",
+"label": " !!Total:"
+},
+{
+"name": "P12_002N",
+"label": " !!Total:!!Male:"
+},
+{
+"name": "P12_003N",
+"label": " !!Total:!!Male:!!Under 5 years"
+},
+{
+"name": "P12_004N",
+"label": " !!Total:!!Male:!!5 to 9 years"
+},
+{
+"name": "P12_005N",
+"label": " !!Total:!!Male:!!10 to 14 years"
+},
+{
+"name": "P12_006N",
+"label": " !!Total:!!Male:!!15 to 17 years"
+},
+{
+"name": "P12_007N",
+"label": " !!Total:!!Male:!!18 and 19 years"
+},
+{
+"name": "P12_008N",
+"label": " !!Total:!!Male:!!20 years"
+},
+{
+"name": "P12_009N",
+"label": " !!Total:!!Male:!!21 years"
+},
+{
+"name": "P12_010N",
+"label": " !!Total:!!Male:!!22 to 24 years"
+},
+{
+"name": "P12_011N",
+"label": " !!Total:!!Male:!!25 to 29 years"
+},
+{
+"name": "P12_012N",
+"label": " !!Total:!!Male:!!30 to 34 years"
+},
+{
+"name": "P12_013N",
+"label": " !!Total:!!Male:!!35 to 39 years"
+},
+{
+"name": "P12_014N",
+"label": " !!Total:!!Male:!!40 to 44 years"
+},
+{
+"name": "P12_015N",
+"label": " !!Total:!!Male:!!45 to 49 years"
+},
+{
+"name": "P12_016N",
+"label": " !!Total:!!Male:!!50 to 54 years"
+},
+{
+"name": "P12_017N",
+"label": " !!Total:!!Male:!!55 to 59 years"
+},
+{
+"name": "P12_018N",
+"label": " !!Total:!!Male:!!60 and 61 years"
+},
+{
+"name": "P12_019N",
+"label": " !!Total:!!Male:!!62 to 64 years"
+},
+{
+"name": "P12_020N",
+"label": " !!Total:!!Male:!!65 and 66 years"
+},
+{
+"name": "P12_021N",
+"label": " !!Total:!!Male:!!67 to 69 years"
+},
+{
+"name": "P12_022N",
+"label": " !!Total:!!Male:!!70 to 74 years"
+},
+{
+"name": "P12_023N",
+"label": " !!Total:!!Male:!!75 to 79 years"
+},
+{
+"name": "P12_024N",
+"label": " !!Total:!!Male:!!80 to 84 years"
+},
+{
+"name": "P12_025N",
+"label": " !!Total:!!Male:!!85 years and over"
+},
+{
+"name": "P12_026N",
+"label": " !!Total:!!Female:"
+},
+{
+"name": "P12_027N",
+"label": " !!Total:!!Female:!!Under 5 years"
+},
+{
+"name": "P12_028N",
+"label": " !!Total:!!Female:!!5 to 9 years"
+},
+{
+"name": "P12_029N",
+"label": " !!Total:!!Female:!!10 to 14 years"
+},
+{
+"name": "P12_030N",
+"label": " !!Total:!!Female:!!15 to 17 years"
+},
+{
+"name": "P12_031N",
+"label": " !!Total:!!Female:!!18 and 19 years"
+},
+{
+"name": "P12_032N",
+"label": " !!Total:!!Female:!!20 years"
+},
+{
+"name": "P12_033N",
+"label": " !!Total:!!Female:!!21 years"
+},
+{
+"name": "P12_034N",
+"label": " !!Total:!!Female:!!22 to 24 years"
+},
+{
+"name": "P12_035N",
+"label": " !!Total:!!Female:!!25 to 29 years"
+},
+{
+"name": "P12_036N",
+"label": " !!Total:!!Female:!!30 to 34 years"
+},
+{
+"name": "P12_037N",
+"label": " !!Total:!!Female:!!35 to 39 years"
+},
+{
+"name": "P12_038N",
+"label": " !!Total:!!Female:!!40 to 44 years"
+},
+{
+"name": "P12_039N",
+"label": " !!Total:!!Female:!!45 to 49 years"
+},
+{
+"name": "P12_040N",
+"label": " !!Total:!!Female:!!50 to 54 years"
+},
+{
+"name": "P12_041N",
+"label": " !!Total:!!Female:!!55 to 59 years"
+},
+{
+"name": "P12_042N",
+"label": " !!Total:!!Female:!!60 and 61 years"
+},
+{
+"name": "P12_043N",
+"label": " !!Total:!!Female:!!62 to 64 years"
+},
+{
+"name": "P12_044N",
+"label": " !!Total:!!Female:!!65 and 66 years"
+},
+{
+"name": "P12_045N",
+"label": " !!Total:!!Female:!!67 to 69 years"
+},
+{
+"name": "P12_046N",
+"label": " !!Total:!!Female:!!70 to 74 years"
+},
+{
+"name": "P12_047N",
+"label": " !!Total:!!Female:!!75 to 79 years"
+},
+{
+"name": "P12_048N",
+"label": " !!Total:!!Female:!!80 to 84 years"
+},
+{
+"name": "P12_049N",
+"label": " !!Total:!!Female:!!85 years and over"
+}
+],
+"B23025": [
+{
+"name": "B23025_001E",
+"label": "Estimate!!Total:"
+},
+{
+"name": "B23025_002E",
+"label": "Estimate!!Total:!!In labor force:"
+},
+{
+"name": "B23025_003E",
+"label": "Estimate!!Total:!!In labor force:!!Civilian labor force:"
+},
+{
+"name": "B23025_004E",
+"label": "Estimate!!Total:!!In labor force:!!Civilian labor force:!!Employed"
+},
+{
+"name": "B23025_005E",
+"label": "Estimate!!Total:!!In labor force:!!Civilian labor force:!!Unemployed"
+},
+{
+"name": "B23025_006E",
+"label": "Estimate!!Total:!!In labor force:!!Armed Forces"
+},
+{
+"name": "B23025_007E",
+"label": "Estimate!!Total:!!Not in labor force"
+}
+]
+}

@@ -1,0 +1,111 @@
+/** Where a variable's numbers come from. */
+export type Dataset =
+  | 'dec2020' // Decennial 2020 DHC, block level, Census API (key)
+  | 'acs5' // ACS 5-year, block group level, Census API (key)
+  | 'tiger' // TIGERweb 2020 block attributes (POP100, HU100), no key
+  | 'nces' // NCES school and college points, no key
+
+/** How block-group numbers are split to blocks. Block-level and point data are never split. */
+export type Weight = 'households' | 'population' | 'housing' | 'area'
+
+/** One source line in an output column: a Census variable (e.g. "B19001_002E") or a source field. */
+export interface Term {
+  v: string
+  sign?: 1 | -1
+}
+
+export interface OutColumn {
+  name: string
+  label: string
+  terms: Term[]
+}
+
+/**
+ * A variable definition. Curated catalog entries and user-built variables use the same shape, so every row in the
+ * catalog can be opened in the builder and changed.
+ */
+export interface VariableDef {
+  id: string
+  label: string
+  group: string
+  dataset: Dataset
+  /** Census table (group) id, e.g. "B19001", or the source layer name for non-Census data. */
+  table: string
+  weight: Weight
+  columns: OutColumn[]
+  /** The columns split the whole table (they should add up to its _001 total); enables that check. */
+  complete?: boolean
+  /** Builder settings this definition was made from, kept so it can be reopened. */
+  recipe?: BuilderRecipe
+  /** Also write each column as a share of the table total (<name>_SH). Census tables only. */
+  shares?: boolean
+  /** Also write approximate margins of error (<name>_M). ACS only. */
+  moe?: boolean
+  /** Columns computed from this definition's own columns after summing, e.g. an index. {0} is the first column. */
+  derived?: DerivedColumn[]
+  custom?: boolean
+  note?: string
+}
+
+export interface DerivedColumn {
+  name: string
+  label: string
+  /** SQL over the definition's columns by position: ({1} / nullif({0}, 0)). */
+  expr: string
+}
+
+export type DimMode = 'combine' | 'keep' | 'breaks' | 'pick' | 'manual'
+
+/** A hand-made group of dimension values, written as one column. */
+export interface ManualGroup {
+  name: string
+  values: string[]
+}
+
+export interface DimRule {
+  mode: DimMode
+  /** For 'breaks': lower bounds that start each new bin (e.g. [5, 18, 65]). */
+  breaks?: number[]
+  /** For 'pick': the values to keep (others dropped). */
+  pick?: string[]
+  /** For 'manual': named groups of values. Values in no group are dropped. */
+  groups?: ManualGroup[]
+}
+
+export interface BuilderRecipe {
+  dataset: 'acs5' | 'dec2020'
+  table: string
+  /** One rule per dimension, in the table's order. */
+  rules: DimRule[]
+  /** Column-name prefix, e.g. "POP" → POP_M_LT5. */
+  prefix: string
+  /** Also write the table total (line _001) as <prefix>_TOT. */
+  total?: boolean
+  /** Weight used to split block-group values (ACS only). */
+  weight?: Weight
+  /** User renames, keyed by the generated column name. */
+  names?: Record<string, string>
+  shares?: boolean
+  moe?: boolean
+}
+
+/** How block-group (ACS) estimates reach zones. */
+export type Allocation = 'block' | 'area'
+
+export interface RunOptions {
+  allocation: Allocation
+  /** Write <name>_M margins of error for every ACS column. */
+  moe: boolean
+  /** Bucket-round count columns to whole numbers that keep the regional total. */
+  integerize: boolean
+  /** Scale Decennial 2020 counts to the target year with county Population Estimates. */
+  pep: boolean
+}
+
+export interface CountyRef {
+  state: string
+  county: string
+  name: string
+  /** Generalized outline, used only to drop counties that barely touch the zones. */
+  geometry?: GeoJSON.Geometry
+}

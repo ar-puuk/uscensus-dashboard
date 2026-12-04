@@ -1,0 +1,8 @@
+node_modules
+dist
+public/duckdb-ext
+e2e/out
+*.local
+.DS_Store
+e2e/vite.log
+e2e/vite.err
