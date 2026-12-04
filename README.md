@@ -87,10 +87,11 @@ src/
   components/   map, top bar, workflow rail, command palette, memory meter, icons
   lib/          DuckDB setup, Census / TIGERweb / NCES clients, the run pipeline, export writers, app state
 e2e/            browser tests and fixtures
-docs/           DECISIONS.md: choices that are not obvious from the code
+docs/           PIPELINE.md: how a run works; DECISIONS.md: choices that are not obvious from the code
 ```
 
-[`docs/DECISIONS.md`](docs/DECISIONS.md) explains the less obvious choices: the pinned DuckDB build, why exports are
+[`docs/PIPELINE.md`](docs/PIPELINE.md) walks through a run step by step, from the uploaded zones to the exported
+columns. [`docs/DECISIONS.md`](docs/DECISIONS.md) explains the less obvious choices: the pinned DuckDB build, why exports are
 written without GDAL, how allocation and margins of error are computed, and what is fetched from where.
 
 ## Data sources
@@ -101,6 +102,10 @@ written without GDAL, how allocation and margins of error are computed, and what
 - [NCES](https://nces.ed.gov/): Common Core of Data (public schools), Private School Survey, IPEDS
 
 This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.
+
+## Changes
+
+See [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
