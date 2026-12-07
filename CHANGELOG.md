@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
+- **SQL syntax colouring in the Query editor** (keywords, functions, numbers, strings, field names, in both themes),
+  also on the one-line SQL preview under the builder. Status messages carry an icon.
 - **One dropdown for the whole app.** Every selection list now uses the same component, so the closed control, the open
   list, the focus ring and keyboard use (arrows, Home/End, type to jump, Esc) look and behave the same in every browser
   and theme. The list opens upward when there is no room below.

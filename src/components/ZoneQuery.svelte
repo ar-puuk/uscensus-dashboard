@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import Select from './Select.svelte'
+  import { highlight } from '../lib/sqlhl'
   import { app, fmtNum } from '../lib/state.svelte'
   import { COMPARISONS, compile, emptyCondition, parseSql, type Condition, type Join } from '../lib/conditions'
   import { untrack } from 'svelte'
@@ -65,6 +66,16 @@
   const joinOpts = [{ value: 'AND', label: 'And' }, { value: 'OR', label: 'Or' }]
   const cmpOpts = (field: string) => cmpsFor(field).map((k) => ({ value: k.id, label: k.label }))
   const savedOpts = $derived([{ value: '', label: 'Saved queries' }, ...app.selections.map((q) => ({ value: q.name, label: q.name }))])
+  const fieldSet = $derived(new Set(fields.map((f) => f.name.toUpperCase())))
+  const sqlHtml = $derived(highlight(sql, fieldSet))
+  const previewHtml = $derived(highlight(compiled.sql ? 'WHERE ' + compiled.sql : 'All zones', fieldSet))
+  let pre: HTMLPreElement | undefined = $state()
+  /** The coloured copy sits behind the transparent text box; keep it scrolled to the same place. */
+  function syncScroll() {
+    if (!pre || !ta) return
+    pre.scrollTop = ta.scrollTop
+    pre.scrollLeft = ta.scrollLeft
+  }
   const cmpsFor = (field: string) => COMPARISONS.filter((c) => c.for.includes(types.get(field) === 'text' ? 'text' : 'number'))
   function setField(i: number, name: string) {
     const c = conds[i]
@@ -217,7 +228,7 @@
         </div>
       </div>
       <button type="button" class="preview" title="Show as SQL" onclick={() => (view = 'sql')}>
-        <span class="k">SQL</span><code>{beyond ? 'Custom SQL, paused here' : compiled.sql ? 'WHERE ' + compiled.sql : 'All zones'}</code>
+        <span class="k">SQL</span><code>{#if beyond}Custom SQL. The builder is paused.{:else}{@html previewHtml}{/if}</code>
       </button>
     {:else}
       <div class="classic">
@@ -234,7 +245,10 @@
           <div class="ops">
             {#each OPERATORS as o}<button type="button" class="op" title={o.title} onclick={() => insert(o.text)}>{o.label}</button>{/each}
           </div>
-          <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={onSql} class="code" spellcheck="false" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(true)}></textarea>
+          <div class="editor">
+            <pre class="hl" aria-hidden="true" bind:this={pre}>{@html sqlHtml + '​'}</pre>
+            <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={onSql} onscroll={syncScroll} class="code" spellcheck="false" autocomplete="off" autocapitalize="off" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(true)}></textarea>
+          </div>
           {#if beyond}<p class="note">The builder is paused: this SQL does more than it can show.</p>{/if}
           {#if loadError}<p class="note bad">{loadError}</p>{/if}
         </div>
@@ -253,7 +267,7 @@
   </div>
 
   <footer>
-    <span class="msg" class:bad={msg?.kind === 'bad'} role={msg?.kind === 'bad' ? 'alert' : 'status'}>{msg?.text ?? ''}</span>
+    <span class="msg" class:bad={msg?.kind === 'bad'} role={msg?.kind === 'bad' ? 'alert' : 'status'}>{#if msg}<Icon name={msg.kind === 'bad' ? 'alert' : 'check'} size={14} /><span class="mt" title={msg.text}>{msg.text}</span>{/if}</span>
     {#if app.selections.length}
       <Select size="sm" ariaLabel="Saved queries" width="170px" options={savedOpts} bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }} />
       {#if savedPick}<button type="button" class="tg ghost" aria-label="Delete {savedPick}" title="Delete this saved query" onclick={() => { app.removeSelection(savedPick); savedPick = '' }}><Icon name="trash" size={14} /></button>{/if}
@@ -266,7 +280,7 @@
     {/if}
     <button type="button" class="btn sm ghost" onclick={() => { conds = [emptyCondition()]; msg = null; onclear() }}>Clear</button>
     <button type="button" class="btn sm" disabled={busy} onclick={() => run(false)}>Verify</button>
-    <button type="button" class="btn sm primary" disabled={busy} onclick={() => run(true)}>Apply</button>
+    <button type="button" class="btn sm primary" disabled={busy} title="Apply (Ctrl+Enter in the SQL box)" onclick={() => run(true)}>Apply</button>
   </footer>
 </div>
 
@@ -276,6 +290,11 @@
     --h: 32px;
     --gap: 8px;
     --label: 88px;
+    --t-kw: #ff9a4d;
+    --t-fn: #c3a6ff;
+    --t-num: #6fc3ff;
+    --t-str: #8ad39a;
+    --t-field: #f1f3f6;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -290,6 +309,13 @@
     grid-template-columns: var(--label) minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--gap) 12px;
+  }
+  :global([data-theme='light']) .zq {
+    --t-kw: #c2410c;
+    --t-fn: #7a3fd1;
+    --t-num: #1d63b8;
+    --t-str: #1d7a3a;
+    --t-field: #12161c;
   }
   .tabs {
     display: flex;
@@ -424,7 +450,7 @@
     padding: 9px 12px;
     border: 1px solid var(--line2);
     border-radius: 8px;
-    background: transparent;
+    background: var(--card);
     color: var(--muted);
     text-align: left;
     cursor: pointer;
@@ -441,7 +467,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 12.5px var(--mono, monospace);
+    font: 12.5px var(--mono, ui-monospace, monospace);
     color: var(--text);
   }
   .classic {
@@ -482,6 +508,10 @@
     border-radius: 8px;
     background: var(--card);
   }
+  .list button span {
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: 12px;
+  }
   .list button {
     display: flex;
     justify-content: space-between;
@@ -521,6 +551,7 @@
     gap: 4px;
   }
   .op {
+    font-family: var(--mono, ui-monospace, monospace);
     min-width: 32px;
     height: 24px;
     padding: 0 8px;
@@ -536,21 +567,80 @@
     border-color: var(--accent);
     color: var(--accent);
   }
-  .code {
+  /* Text box over a coloured copy of itself: same box, font and wrapping, so the colours sit exactly under the letters. */
+  .editor {
+    position: relative;
     flex: 1;
-    min-height: 64px;
-    width: 100%;
-    resize: none;
+    min-height: 72px;
     border: 1px solid var(--line3);
     border-radius: 8px;
     background: var(--card);
-    color: var(--text);
-    font: 13px/1.55 var(--mono, monospace);
-    padding: 8px 12px;
   }
-  .code:focus-visible {
-    outline: none;
+  .editor:focus-within {
     border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .hl,
+  .code {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 10px 12px;
+    border: 0;
+    font: 13px/1.6 var(--mono, ui-monospace, monospace);
+    letter-spacing: 0;
+    tab-size: 2;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  .hl {
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--text);
+  }
+  .code {
+    width: 100%;
+    height: 100%;
+    resize: none;
+    overflow: auto;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--text);
+    outline: none;
+  }
+  .code::selection {
+    background: color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+  .hl :global(.t-kw),
+  .preview :global(.t-kw) {
+    color: var(--t-kw);
+    font-weight: 600;
+  }
+  .hl :global(.t-fn),
+  .preview :global(.t-fn) {
+    color: var(--t-fn);
+  }
+  .hl :global(.t-num),
+  .preview :global(.t-num) {
+    color: var(--t-num);
+  }
+  .hl :global(.t-str),
+  .preview :global(.t-str) {
+    color: var(--t-str);
+  }
+  .hl :global(.t-field),
+  .preview :global(.t-field) {
+    color: var(--t-field);
+  }
+  .hl :global(.t-op),
+  .preview :global(.t-op) {
+    color: var(--muted);
+  }
+  .hl :global(.t-com),
+  .preview :global(.t-com) {
+    color: var(--faint);
+    font-style: italic;
   }
   .note {
     margin: 0;
@@ -565,13 +655,22 @@
     border-top: 1px solid var(--line2);
   }
   .msg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--ok);
+  }
+  .msg :global(svg) {
+    flex: none;
+  }
+  .mt {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12.5px;
-    color: var(--ok);
   }
   .msg.bad {
     color: var(--bad, #c0392b);
