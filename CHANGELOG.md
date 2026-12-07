@@ -12,8 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
   automatically (households without people or the reverse, fewer than one person per household, negative counts,
   parts that do not add up, households above units). Everything else is the user's to define in the **Query** editor:
   one **Query** with the builder and its SQL side by side, kept in sync both ways: a row builder (field, optional rate, comparison, value or field) and
-  the SQL it writes, editable, with field list, operators and unique values. Run shows a table; Select zones
-  highlights the zones returned. Queries can be saved and are written into the recipe and `methods.md`.
+  the SQL it writes, editable, with field list, operators and unique values. Verify counts the matching zones; Apply
+  selects them and the map fades every other zone. Queries can be saved and are written into the recipe and `methods.md`.
 - **Beta gate in `docs/PIPELINE.md`**: the site stays unpublished until a stated checklist is met; the Pages deploy
   (step 0) moves to just before the LODES step and starts as a labelled, noindexed preview.
 - **Build plan in `docs/PIPELINE.md`**: twelve steps (0 to 11) from deploying the site to forecasting, each with files,

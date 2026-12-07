@@ -3,7 +3,7 @@
   import { app, fmtNum } from '../lib/state.svelte'
   import { COMPARISONS, compile, emptyCondition, parseSql, type Condition, type Join } from '../lib/conditions'
   import { untrack } from 'svelte'
-  import { MODES, OPERATORS, builderSql, combine, fieldList, fieldRef, guardExpr, guardSql, literal, runStatement, uniqueValues, type Field, type Mode, type QueryResult } from '../lib/select'
+  import { MODES, OPERATORS, builderSql, combine, fieldList, fieldRef, guardExpr, guardSql, literal, runStatement, uniqueValues, type Field, type Mode } from '../lib/select'
 
   /**
    * One query over the zones, seen two ways. The Builder writes a statement from rows; the SQL view shows that same
@@ -21,6 +21,8 @@
     onclear: () => void
   } = $props()
 
+  /** Two views of the one expression, as in desktop GIS: clause rows, or the SQL with its field, operator and value pickers. */
+  let view = $state<'clauses' | 'sql'>('clauses')
   let fields = $state<Field[]>([])
   let loadError = $state('')
 
@@ -104,26 +106,24 @@
 
   // Running
   let mode = $state<Mode>('select')
-  let result = $state.raw<QueryResult | null>(null)
   let msg = $state<{ kind: 'ok' | 'bad'; text: string } | null>(null)
   let busy = $state(false)
   const clean = (e: unknown) => String((e as Error)?.message ?? e).replace(/^.*?Error: /s, '').split('\n')[0]
-  const cell = (v: unknown) => (typeof v === 'number' ? fmtNum(v, 3) : typeof v === 'bigint' ? v.toString() : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))
 
-  async function run(select: boolean) {
+  /** Run the query. Verify only counts the zones; Apply also selects them, and the map fades every other zone. */
+  async function run(apply: boolean) {
     msg = null
     busy = true
     try {
       const r = await runStatement(sql)
-      result = r
-      if (!select) return
-      if (r.ids == null) return void (msg = { kind: 'bad', text: 'To select zones on the map the query must return _zid. Add _zid to the list of columns, or use SELECT *.' })
+      if (r.ids == null) return void (msg = { kind: 'bad', text: 'The query must return _zid to select zones. Use SELECT *, or add _zid to the columns.' })
+      const total = fmtNum(app.zoneArea.size)
+      if (!apply) return void (msg = { kind: 'ok', text: `Valid. ${fmtNum(r.ids.length)} of ${total} zones match.` })
       const next = combine(mode, current ?? [], r.ids)
-      onapply(next, `${fmtNum(next.length)} selected`)
-      msg = { kind: 'ok', text: `${fmtNum(next.length)} zones selected.` }
+      onapply(next, `${fmtNum(next.length)} of ${total} zones`)
+      msg = { kind: 'ok', text: `${fmtNum(next.length)} of ${total} zones selected.` }
     } catch (e) {
-      result = null
-      msg = { kind: 'bad', text: `That did not run: ${clean(e)}` }
+      msg = { kind: 'bad', text: `Not valid: ${clean(e)}` }
     } finally {
       busy = false
     }
@@ -151,235 +151,341 @@
 </script>
 
 <div class="zq">
-  <div class="panes">
-    <section class="pane" aria-label="Builder">
-      <header><span>Builder</span><span class="mute">Where</span></header>
+  <div class="top">
+    <div class="form">
+      <label for="zq-mode">Selection type</label>
+      <select id="zq-mode" class="select sm" bind:value={mode}>
+        {#each MODES as m}<option value={m.id} disabled={m.id !== 'select' && !current?.length}>{m.label}</option>{/each}
+      </select>
+    </div>
+    <div class="seg" role="tablist" aria-label="Two views of the same expression">
+      <button type="button" role="tab" aria-selected={view === 'clauses'} class:on={view === 'clauses'} onclick={() => (view = 'clauses')}>Clauses</button>
+      <button type="button" role="tab" aria-selected={view === 'sql'} class:on={view === 'sql'} title="The same expression as SQL. zone_fields is the result plus ACRES (zone area)." onclick={() => (view = 'sql')}>SQL</button>
+    </div>
+  </div>
+
+  <div class="body">
+    {#if view === 'clauses'}
       <div class="conds">
         {#each conds as c, i (i)}
           {@const prob = compiled.problems.find((p) => p.row === i)}
           <div class="crow">
-            {#if i > 0}
-              <button type="button" class="join" title="Switch between and / or" onclick={() => (join = join === 'AND' ? 'OR' : 'AND')}>{join === 'AND' ? 'and' : 'or'}</button>
+            {#if i === 0}
+              <span class="lead">Where</span>
+            {:else}
+              <select class="select sm lead" aria-label="Combine with the clause above" value={join} onchange={(e) => (join = e.currentTarget.value as Join)}>
+                <option value="AND">And</option>
+                <option value="OR">Or</option>
+              </select>
             {/if}
-            <select class="select sm" aria-label="Field" value={c.field} onchange={(e) => setField(i, e.currentTarget.value)}>
-              <option value="">field…</option>
+            <select class="select sm f" aria-label="Field" value={c.field} onchange={(e) => setField(i, e.currentTarget.value)}>
+              <option value="">Field</option>
               {#each usable.filter((f) => f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
             </select>
             {#if c.divideBy !== undefined}
-              <span class="mute">÷</span>
-              <select class="select sm" aria-label="Divided by" bind:value={c.divideBy}>
+              <span class="op-sign">÷</span>
+              <select class="select sm f" aria-label="Divided by" bind:value={c.divideBy}>
                 {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
               </select>
-              <button type="button" class="x" aria-label="Remove the division" onclick={() => (c.divideBy = undefined)}><Icon name="x" size={11} /></button>
+              <button type="button" class="x" aria-label="Remove the division" title="Remove the division" onclick={() => (c.divideBy = undefined)}><Icon name="x" size={12} /></button>
             {:else if c.field && types.get(c.field) === 'number'}
-              <button type="button" class="lnk" title="Divide by another field, to compare a rate" onclick={() => (c.divideBy = usable.find((f) => f.type === 'number' && f.name !== c.field && f.name !== '_zid')?.name ?? c.field)}>÷ field</button>
+              <button type="button" class="chip" title="Divide by another field, to compare a rate" onclick={() => (c.divideBy = usable.find((f) => f.type === 'number' && f.name !== c.field && f.name !== '_zid')?.name ?? c.field)}>÷ field</button>
             {/if}
             <select class="select sm" aria-label="Comparison" bind:value={c.cmp}>
               {#each cmpsFor(c.field) as k}<option value={k.id}>{k.label}</option>{/each}
             </select>
             {#if c.cmp !== 'isnull' && c.cmp !== 'notnull'}
               {#if c.rhsField !== undefined}
-                <select class="select sm" aria-label="Compare with field" bind:value={c.rhsField}>
+                <select class="select sm f" aria-label="Compare with field" bind:value={c.rhsField}>
                   {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
                 </select>
-                <button type="button" class="x" aria-label="Use a number instead" onclick={() => (c.rhsField = undefined)}><Icon name="x" size={11} /></button>
+                <button type="button" class="x" aria-label="Use a number instead" title="Use a number instead" onclick={() => (c.rhsField = undefined)}><Icon name="x" size={12} /></button>
               {:else}
-                <input class="input sm val" aria-label="Value" bind:value={c.value} placeholder={types.get(c.field) === 'text' ? 'text' : 'number'} />
-                {#if c.cmp === 'between'}<span class="mute">and</span><input class="input sm val" aria-label="Upper value" bind:value={c.value2} placeholder="number" />{/if}
+                <input class="input sm val" aria-label="Value" bind:value={c.value} placeholder={types.get(c.field) === 'text' ? 'Text' : 'Number'} />
+                {#if c.cmp === 'between'}<span class="op-sign">and</span><input class="input sm val" aria-label="Upper value" bind:value={c.value2} placeholder="Number" />{/if}
                 {#if types.get(c.field) === 'number' && c.cmp !== 'between'}
-                  <button type="button" class="lnk" title="Compare with another field instead of a number" onclick={() => (c.rhsField = usable.find((f) => f.type === 'number' && f.name !== '_zid')?.name ?? '')}>or field</button>
+                  <button type="button" class="chip" title="Compare with another field instead of a number" onclick={() => (c.rhsField = usable.find((f) => f.type === 'number' && f.name !== '_zid')?.name ?? '')}>field</button>
                 {/if}
               {/if}
             {/if}
-            {#if conds.length > 1}<button type="button" class="x" aria-label="Remove this condition" onclick={() => (conds = conds.filter((_, k) => k !== i))}><Icon name="x" size={11} /></button>{/if}
-            {#if prob && (c.field || conds.length > 1)}<span class="bad">{prob.text}</span>{/if}
+            <span class="grow"></span>
+            {#if conds.length > 1}<button type="button" class="x" aria-label="Remove this clause" title="Remove this clause" onclick={() => (conds = conds.filter((_, k) => k !== i))}><Icon name="trash" size={13} /></button>{/if}
+            {#if prob && (c.field || conds.length > 1)}<span class="bad full">{prob.text}</span>{/if}
           </div>
         {/each}
-        <button type="button" class="lnk add" onclick={() => (conds = [...conds, emptyCondition()])}>+ Add a condition</button>
+        <button type="button" class="add" onclick={() => (conds = [...conds, emptyCondition()])}><Icon name="plus" size={13} />Add clause</button>
+        {#if beyond}<p class="note">The SQL does more than clauses can show, so they are paused. It still runs as written.</p>{/if}
       </div>
-      {#if beyond}<p class="note">The SQL does more than the builder can show, so the rows are paused. It still runs as written.</p>{/if}
-    </section>
-
-    <div class="sync" aria-hidden="true" title="Edit either side; the other follows"><Icon name="swap" size={14} /></div>
-
-    <section class="pane" aria-label="SQL">
-      <header>
-        <span>SQL</span>
-        <span class="tools">
-          <select class="select sm" aria-label="Insert a field" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) { field = v; insert(fieldRef(v)) } e.currentTarget.value = '' }}>
-            <option value="">+ field</option>
-            {#each usable.filter((f) => f.name !== '_zid') as f (f.name)}<option value={f.name}>{f.name}</option>{/each}
-          </select>
-          <button type="button" class="lnk" disabled={!field || valuesBusy} title={field ? 'List the values of ' + field : 'Insert a field first'} onclick={getValues}>values</button>
-        </span>
-      </header>
-      {#if values}
-        <div class="vals" aria-label="Unique values of {field}">
-          {#each values as v}<button type="button" class="op" title="{fmtNum(v.n)} zones" onclick={() => insert(literal(v.value))}>{v.value == null ? 'NULL' : String(v.value)}</button>{:else}<span class="mute">No values.</span>{/each}
+    {:else}
+      <div class="classic">
+        <div class="col">
+          <div class="ch">Fields</div>
+          <ul class="list" role="listbox" aria-label="Fields">
+            {#each usable.filter((f) => f.name !== '_zid') as f (f.name)}
+              <li><button type="button" role="option" aria-selected={field === f.name} class:cur={field === f.name} title="Click to choose, double-click to add to the expression" onclick={() => (field = f.name)} ondblclick={() => insert(fieldRef(f.name))}><span>{f.name}</span><i>{f.type === 'number' ? '123' : 'abc'}</i></button></li>
+            {/each}
+          </ul>
         </div>
-      {/if}
-      <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={onSql} class="code" spellcheck="false" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(false)}></textarea>
-      <div class="opsrow">
-        {#each OPERATORS as o}<button type="button" class="op" title={o.title} onclick={() => insert(o.text)}>{o.label}</button>{/each}
+        <div class="col mid">
+          <div class="ops">
+            {#each OPERATORS as o}<button type="button" class="op" title={o.title} onclick={() => insert(o.text)}>{o.label}</button>{/each}
+          </div>
+          <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={onSql} class="code" spellcheck="false" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(true)}></textarea>
+          {#if beyond}<p class="note">Clauses are paused: this SQL does more than they can show.</p>{/if}
+          {#if loadError}<p class="note bad">{loadError}</p>{/if}
+        </div>
+        <div class="col">
+          <div class="ch">Values{field ? ` of ${field}` : ''}<button type="button" class="chip" disabled={!field || valuesBusy} onclick={getValues}>Get unique</button></div>
+          <ul class="list" aria-label="Unique values of {field}">
+            {#if values}
+              {#each values as v}<li><button type="button" title="Click to add to the expression" onclick={() => insert(literal(v.value))}><span>{v.value == null ? 'NULL' : String(v.value)}</span><i>{fmtNum(v.n)}</i></button></li>{:else}<li class="empty">No values</li>{/each}
+            {:else}
+              <li class="empty">{field ? 'Choose Get unique' : 'Choose a field first'}</li>
+            {/if}
+          </ul>
+        </div>
       </div>
-      {#if loadError}<p class="note bad">{loadError}</p>{/if}
-    </section>
+    {/if}
   </div>
 
-  <div class="acts">
-    <select class="select sm" aria-label="Selection method" bind:value={mode}>
-      {#each MODES as m}<option value={m.id} disabled={m.id !== 'select' && !current?.length}>{m.label}</option>{/each}
-    </select>
-    <button type="button" class="btn sm primary" disabled={busy} onclick={() => run(true)}>Select zones</button>
-    <button type="button" class="btn sm" disabled={busy} onclick={() => run(false)}><Icon name="play" size={12} />Run</button>
-    <span class="gap"></span>
-    {#if naming}
-      <input class="input sm nm" aria-label="Name for this query" placeholder="Name" bind:value={name} onkeydown={(e) => e.key === 'Enter' && save()} />
-      <button type="button" class="btn sm" disabled={!name.trim()} onclick={save}>Save</button>
-    {:else}
-      <button type="button" class="btn sm ghost" disabled={!sql.trim()} onclick={() => (naming = true)}>Save as…</button>
-    {/if}
+  <footer>
+    <span class="msg" class:bad={msg?.kind === 'bad'} role={msg?.kind === 'bad' ? 'alert' : 'status'}>{msg?.text ?? ''}</span>
     {#if app.selections.length}
-      <select class="select sm" aria-label="Saved queries" bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }}>
-        <option value="">Saved…</option>
+      <select class="select sm saved" aria-label="Saved queries" bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }}>
+        <option value="">Saved queries</option>
         {#each app.selections as q (q.name)}<option value={q.name}>{q.name}</option>{/each}
       </select>
       {#if savedPick}<button type="button" class="x" aria-label="Delete {savedPick}" onclick={() => { app.removeSelection(savedPick); savedPick = '' }}><Icon name="trash" size={13} /></button>{/if}
     {/if}
-    <button type="button" class="btn sm ghost" onclick={() => { conds = [emptyCondition()]; result = null; msg = null; onclear() }}>Clear</button>
-    {#if msg}<span class="msg" class:bad={msg.kind === 'bad'} role={msg.kind === 'bad' ? 'alert' : 'status'} title={msg.text}>{msg.text}</span>{/if}
-  </div>
-
-  {#if result}
-    <div class="tw scroll res">
-      {#if result.rows.length}
-        {@const cols = Object.keys(result.rows[0])}
-        <table>
-          <thead><tr>{#each cols as c}<th>{c}</th>{/each}</tr></thead>
-          <tbody>
-            {#each result.rows.slice(0, 500) as row}
-              <tr>{#each cols as c}<td class:num={typeof row[c] === 'number'}>{cell(row[c])}</td>{/each}</tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
-      <p class="more">{fmtNum(result.rows.length)} rows{result.rows.length > 500 ? ' (showing 500)' : ''} · {result.ms} ms</p>
-    </div>
-  {/if}
+    {#if naming}
+      <input class="input sm nm" aria-label="Name for this query" placeholder="Name" bind:value={name} onkeydown={(e) => e.key === 'Enter' && save()} />
+      <button type="button" class="btn sm" disabled={!name.trim()} onclick={save}>Save</button>
+    {:else}
+      <button type="button" class="btn sm ghost" disabled={!sql.trim()} onclick={() => (naming = true)}>Save…</button>
+    {/if}
+    <button type="button" class="btn sm ghost" onclick={() => { conds = [emptyCondition()]; msg = null; onclear() }}>Clear</button>
+    <button type="button" class="btn sm" disabled={busy} onclick={() => run(false)}>Verify</button>
+    <button type="button" class="btn sm primary" disabled={busy} onclick={() => run(true)}>Apply</button>
+  </footer>
 </div>
 
 <style>
   .zq {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 14px 8px;
-    overflow: auto;
   }
-  .panes {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1fr);
-    gap: 0 8px;
-    align-items: stretch;
-  }
-  .pane {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--bg-2, rgba(127, 127, 127, 0.05));
-    padding: 8px 10px 10px;
-  }
-  .pane header {
+  .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    min-height: 24px;
+    gap: 12px;
+    padding: 8px 16px;
+  }
+  .form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .form label {
     font-size: 12.5px;
+    color: var(--muted);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg, transparent);
+  }
+  .seg button {
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    padding: 2px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .seg button.on {
+    background: var(--accent-soft2, rgba(255, 154, 77, 0.18));
+    color: var(--accent);
     font-weight: 600;
   }
-  .sync {
-    display: grid;
-    place-items: center;
-    color: var(--accent);
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 2px 16px 8px;
   }
   .conds {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    align-items: flex-start;
+    gap: 8px;
+    align-items: stretch;
   }
   .crow {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+  }
+  .lead {
+    width: 62px;
+    flex: none;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  select.lead {
+    color: var(--accent);
+    font-weight: 600;
   }
   .zq :global(select.select) {
     width: auto;
-    max-width: 150px;
+    max-width: 190px;
   }
-  .crow :global(.input.val) {
-    width: 84px;
+  .zq :global(select.select.f) {
+    min-width: 130px;
   }
-  .nm {
-    width: 110px;
+  .zq :global(.input.val) {
+    width: 100px;
   }
-  .mute {
+  .op-sign {
     color: var(--muted);
-    font-weight: 400;
     font-size: 12.5px;
   }
-  .join {
-    border: 0;
+  .grow {
+    flex: 1;
+  }
+  .full {
+    flex-basis: 100%;
+    padding-left: 70px;
+  }
+  .chip,
+  .add {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px dashed var(--line);
+    border-radius: 6px;
     background: none;
-    padding: 0 2px;
+    color: var(--muted);
+    padding: 2px 8px;
     font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--accent);
+    font-size: 12px;
     cursor: pointer;
   }
-  .lnk,
-  .x {
-    border: 0;
-    background: none;
-    padding: 0;
-    font: inherit;
-    font-size: 12.5px;
-    color: var(--muted);
-    cursor: pointer;
+  .add {
+    align-self: flex-start;
+    margin-left: 70px;
   }
-  .lnk:hover:not(:disabled),
-  .x:hover {
+  .chip:hover:not(:disabled),
+  .add:hover {
     color: var(--accent);
+    border-color: var(--accent);
   }
-  .lnk:disabled {
+  .chip:disabled {
     opacity: 0.45;
     cursor: default;
   }
-  .tools {
+  .x {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .x:hover {
+    color: var(--accent);
+    background: var(--accent-soft, rgba(255, 154, 77, 0.1));
+  }
+  .note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .classic {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr) minmax(260px, 2.2fr) minmax(150px, 1fr);
+    gap: 12px;
+    height: 100%;
+    min-height: 140px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .ch {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    font-weight: 400;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 22px;
+    font-size: 12px;
+    color: var(--muted);
   }
-  .vals {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    max-height: 48px;
+  .list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 2px;
+    list-style: none;
     overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }
+  .list button {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    padding: 3px 8px;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .list button:hover {
+    background: var(--accent-soft, rgba(127, 127, 127, 0.12));
+  }
+  .list button.cur {
+    background: var(--accent-soft2, rgba(127, 127, 127, 0.2));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .list i {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .empty {
+    padding: 6px 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .ops {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
   }
   .op {
-    min-width: 24px;
-    padding: 1px 6px;
+    min-width: 30px;
+    padding: 2px 8px;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: 5px;
     background: none;
     color: inherit;
     font: inherit;
@@ -388,47 +494,37 @@
   }
   .op:hover {
     border-color: var(--accent);
+    color: var(--accent);
   }
   .code {
     flex: 1;
-    min-height: 84px;
+    min-height: 64px;
     width: 100%;
-    resize: vertical;
-    border: 0;
-    border-radius: 0;
+    resize: none;
+    border: 1px solid var(--line);
+    border-radius: 7px;
     background: transparent;
     color: inherit;
     font: 13px/1.55 var(--mono, monospace);
-    padding: 0;
+    padding: 6px 10px;
   }
   .code:focus-visible {
     outline: none;
-  }
-  .pane:focus-within {
     border-color: var(--accent);
   }
-  .note {
-    margin: 0;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .acts {
+  footer {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .gap {
-    flex: 1;
-  }
-  .opsrow {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+    gap: 8px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--line);
   }
   .msg {
-    flex: 1 1 100%;
+    flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 12.5px;
     color: var(--ok);
   }
@@ -439,15 +535,12 @@
   .bad {
     font-size: 12.5px;
   }
-  .res {
-    max-height: 220px;
+  .nm {
+    width: 120px;
   }
   @media (max-width: 760px) {
-    .panes {
+    .classic {
       grid-template-columns: 1fr;
-    }
-    .sync {
-      display: none;
     }
   }
 </style>

@@ -306,7 +306,7 @@
     </div>
 
     {#if r && !app.running}
-      <section class="zt" class:open={tableOpen}>
+      <section class="zt" class:open={tableOpen} class:query={tableOpen && queryOpen}>
         <div class="zth">
           <button class="btn ghost sm" type="button" onclick={() => (tableOpen = !tableOpen)}><Icon name="table" size={15} />Zone table<Icon name={tableOpen ? 'chevd' : 'chev'} size={14} /></button>
           <span class="mono dimc">{fmtNum(rows.length)} rows × {tableCols.length} columns</span>
@@ -750,6 +750,9 @@
   .zt.open {
     flex: 0 0 auto;
     height: clamp(220px, 36vh, 420px);
+  }
+  .zt.query {
+    height: clamp(300px, 46vh, 460px);
   }
   .zth {
     display: flex;

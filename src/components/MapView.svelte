@@ -82,12 +82,14 @@
   const LINE_W = ['interpolate', ['linear'], ['zoom'], 8, 0.7, 11, 1.1, 14, 1.6, 17, 2.4] as unknown as ExpressionSpecification
   // One expression for both modes (MapLibre errors when fill-opacity flips between a constant and a feature-state
   // expression): zones with a value are drawn at 0.88, the rest as the tint above.
-  const tinted = (hover: number, rest: number) => ['case', ['!=', ['feature-state', 'v'], null], 0.88, ['boolean', ['feature-state', 'hover'], false], hover, rest]
+  const tinted = (hover: number, rest: number) => ['case', ['boolean', ['feature-state', 'dim'], false], 0.05, ['!=', ['feature-state', 'v'], null], 0.88, ['boolean', ['feature-state', 'hover'], false], hover, rest]
   // Orange over a near-black basemap reads much heavier than over a light one, so dark gets a thinner tint.
   const FILL_OPACITY = $derived.by(() => {
     const k = theme === 'dark' ? 0.55 : 0.9
     return ['interpolate', ['linear'], ['zoom'], 8, tinted(0.4, 0.2 * k), 12, tinted(0.34, 0.15 * k), 15, tinted(0.28, 0.09 * k)] as unknown as ExpressionSpecification
   })
+  /** Zones that are not part of the highlight fade back, so what a query returns is what you see. */
+  const lineOpacity = () => ['case', ['boolean', ['feature-state', 'dim'], false], 0.12, values ? 1 : 0.9] as unknown as ExpressionSpecification
   const OWN = /^(zones|bgs|blocks)/
   /** Index of the label layer that follows the basemap's last road, water or land layer. Zones go there: above
    *  every road (so roads don't hide boundaries that run along them) and under the place and street names. */
@@ -215,6 +217,9 @@
     for (const id of lastHl) map.setFeatureState({ source: 'zones', id }, { hl: false })
     lastHl = highlight ?? []
     for (const id of lastHl) map.setFeatureState({ source: 'zones', id }, { hl: true })
+    const keep = new Set(lastHl)
+    for (const f of data?.features ?? []) map.setFeatureState({ source: 'zones', id: Number(f.id) }, { dim: lastHl.length > 0 && !keep.has(Number(f.id)) })
+    map.setPaintProperty('zones-line', 'line-opacity', lineOpacity())
     if (!map.getLayer('zones-hl')) {
       map.addLayer({ id: 'zones-hl', type: 'line', source: 'zones', paint: { 'line-color': '#ff5f56', 'line-width': ['case', ['boolean', ['feature-state', 'hl'], false], 2.5, 0] } })
     }
@@ -238,7 +243,7 @@
     map.setPaintProperty('zones-fill', 'fill-opacity', FILL_OPACITY)
     map.setPaintProperty('zones-line', 'line-color', values ? (theme === 'dark' ? 'rgba(11,13,16,0.55)' : 'rgba(255,255,255,0.8)') : lineColor)
     map.setPaintProperty('zones-line', 'line-width', values ? 0.5 : LINE_W)
-    map.setPaintProperty('zones-line', 'line-opacity', values ? 1 : 0.9)
+    map.setPaintProperty('zones-line', 'line-opacity', lineOpacity())
     if (map.getLayer('zones-hover')) map.setPaintProperty('zones-hover', 'line-color', hoverLine)
   }
 
