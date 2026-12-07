@@ -64,9 +64,11 @@ await page.getByRole('button', { name: 'Select zones', exact: true }).click()
 await page.getByText(/^\d+ selected/).first().waitFor({ timeout: 30000 })
 await shot('6a-query-builder')
 // The SQL view is the same query, written out
-await page.getByRole('tab', { name: 'SQL' }).click()
 const text = await page.getByLabel('Query', { exact: true }).inputValue()
 if (!/WHERE TOTPOP \/ NULLIF\(ACRES, 0\) > 1/.test(text)) throw new Error('SQL view does not show the builder query: ' + text)
+// typing SQL the builder understands updates the rows
+await page.getByLabel('Query', { exact: true }).fill('SELECT * FROM zone_fields WHERE TOTPOP > 5000')
+await page.waitForFunction(() => [...document.querySelectorAll('input[aria-label="Value"]')].some((i) => i.value === '5000'))
 await page.getByLabel('Query', { exact: true }).fill('SELECT * FROM zone_fields WHERE TOTPOP /')
 await page.getByRole('button', { name: 'Run', exact: true }).click()
 await page.getByRole('alert').waitFor({ timeout: 30000 })

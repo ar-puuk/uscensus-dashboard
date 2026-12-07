@@ -32,6 +32,7 @@
   import Search from '@lucide/svelte/icons/search'
   import SlidersVertical from '@lucide/svelte/icons/sliders-vertical'
   import Sparkles from '@lucide/svelte/icons/sparkles'
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
   import Sun from '@lucide/svelte/icons/sun'
   import Table from '@lucide/svelte/icons/table'
   import Target from '@lucide/svelte/icons/target'
@@ -80,6 +81,7 @@
     trash: Trash,
     save: Save,
     spark: Sparkles,
+    swap: ArrowLeftRight,
   }
   export type IconName = keyof typeof ICONS
 </script>

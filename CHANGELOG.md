@@ -11,7 +11,7 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 - **Automatic errors and select-by-attributes on the Review step.** Only values that cannot be true are flagged
   automatically (households without people or the reverse, fewer than one person per household, negative counts,
   parts that do not add up, households above units). Everything else is the user's to define in the **Query** editor:
-  one **Query** with two views of the same thing: a row builder (field, optional rate, comparison, value or field) and
+  one **Query** with the builder and its SQL side by side, kept in sync both ways: a row builder (field, optional rate, comparison, value or field) and
   the SQL it writes, editable, with field list, operators and unique values. Run shows a table; Select zones
   highlights the zones returned. Queries can be saved and are written into the recipe and `methods.md`.
 - **Beta gate in `docs/PIPELINE.md`**: the site stays unpublished until a stated checklist is met; the Pages deploy
