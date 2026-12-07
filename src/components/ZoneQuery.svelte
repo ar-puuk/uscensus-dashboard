@@ -144,105 +144,104 @@
 </script>
 
 <div class="zq">
-  <div class="bar">
+  <div class="main">
+    {#if tab === 'builder'}
+      <div class="conds">
+        {#each conds as c, i (i)}
+          {@const prob = compiled.problems.find((p) => p.row === i)}
+          <div class="crow">
+            {#if i === 0}
+              <span class="lead">Where</span>
+            {:else}
+              <button type="button" class="lead join" title="Switch between and / or" onclick={() => (join = join === 'AND' ? 'OR' : 'AND')}>{join === 'AND' ? 'and' : 'or'}</button>
+            {/if}
+            <select class="ink" aria-label="Field" value={c.field} onchange={(e) => setField(i, e.currentTarget.value)}>
+              <option value="">field</option>
+              {#each usable.filter((f) => f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
+            </select>
+            {#if c.divideBy !== undefined}
+              <span class="mute">÷</span>
+              <select class="ink" aria-label="Divided by" bind:value={c.divideBy}>
+                {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
+              </select>
+              <button type="button" class="x" aria-label="Remove the division" onclick={() => (c.divideBy = undefined)}><Icon name="x" size={10} /></button>
+            {:else if c.field && types.get(c.field) === 'number'}
+              <button type="button" class="lnk" title="Divide by another field, to compare a rate" onclick={() => (c.divideBy = usable.find((f) => f.type === 'number' && f.name !== c.field && f.name !== '_zid')?.name ?? c.field)}>÷ field</button>
+            {/if}
+            <select class="ink" aria-label="Comparison" bind:value={c.cmp}>
+              {#each cmpsFor(c.field) as k}<option value={k.id}>{k.label}</option>{/each}
+            </select>
+            {#if c.cmp !== 'isnull' && c.cmp !== 'notnull'}
+              {#if c.rhsField !== undefined}
+                <select class="ink" aria-label="Compare with field" bind:value={c.rhsField}>
+                  {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
+                </select>
+                <button type="button" class="x" aria-label="Use a number instead" onclick={() => (c.rhsField = undefined)}><Icon name="x" size={10} /></button>
+              {:else}
+                <input class="ink val" aria-label="Value" bind:value={c.value} placeholder={types.get(c.field) === 'text' ? 'text' : 'number'} />
+                {#if c.cmp === 'between'}<span class="mute">and</span><input class="ink val" aria-label="Upper value" bind:value={c.value2} placeholder="number" />{/if}
+                {#if types.get(c.field) === 'number' && c.cmp !== 'between'}
+                  <button type="button" class="lnk" title="Compare with another field instead of a number" onclick={() => (c.rhsField = usable.find((f) => f.type === 'number' && f.name !== '_zid')?.name ?? '')}>or field</button>
+                {/if}
+              {/if}
+            {/if}
+            {#if conds.length > 1}<button type="button" class="x" aria-label="Remove this condition" onclick={() => (conds = conds.filter((_, k) => k !== i))}><Icon name="x" size={10} /></button>{/if}
+            {#if prob && (c.field || conds.length > 1)}<span class="bad">{prob.text}</span>{/if}
+          </div>
+        {/each}
+        <button type="button" class="lnk add" onclick={() => (conds = [...conds, emptyCondition()])}>+ Add a condition</button>
+      </div>
+    {:else}
+      <div class="sqlv">
+        <div class="tools">
+          <select class="ink" aria-label="Insert a field" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) { field = v; insert(fieldRef(v)) } e.currentTarget.value = '' }}>
+            <option value="">+ field</option>
+            {#each usable.filter((f) => f.name !== '_zid') as f (f.name)}<option value={f.name}>{f.name}</option>{/each}
+          </select>
+          {#each OPERATORS as o}<button type="button" class="op" title={o.title} onclick={() => insert(o.text)}>{o.label}</button>{/each}
+          <button type="button" class="lnk" disabled={!field || valuesBusy} title={field ? `List the values of ${field}` : 'Insert a field first'} onclick={getValues}>values{field ? ` of ${field}` : ''}</button>
+        </div>
+        {#if values}
+          <div class="vals" aria-label="Unique values of {field}">
+            {#each values as v}<button type="button" class="op" title="{fmtNum(v.n)} zones" onclick={() => insert(literal(v.value))}>{v.value == null ? 'NULL' : String(v.value)}</button>{:else}<span class="mute">No values.</span>{/each}
+          </div>
+        {/if}
+        <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={() => (edited = true)} class="code" rows="4" spellcheck="false" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(false)}></textarea>
+        {#if loadError}<span class="bad">{loadError}</span>{/if}
+      </div>
+    {/if}
+  </div>
+
+  <aside class="rail">
     <div class="seg" role="tablist" aria-label="Two views of the same query">
       <button type="button" role="tab" aria-selected={tab === 'builder'} class:on={tab === 'builder'} onclick={() => (tab = 'builder')}>Builder</button>
       <button type="button" role="tab" aria-selected={tab === 'sql'} class:on={tab === 'sql'} title="The same query as SQL. zone_fields is the result plus ACRES (zone area). Ctrl+Enter runs it." onclick={() => (tab = 'sql')}>SQL</button>
     </div>
-    <button type="button" class="btn sm" disabled={busy} onclick={() => run(false)}><Icon name="play" size={12} />Run</button>
-    <span class="grp">
-      <select class="select sm" aria-label="Selection method" bind:value={mode}>
-        {#each MODES as m}<option value={m.id} disabled={m.id !== 'select' && !current?.length}>{m.label}</option>{/each}
-      </select>
-      <button type="button" class="btn sm primary" disabled={busy} onclick={() => run(true)}>Select zones</button>
-    </span>
-    <button type="button" class="btn sm ghost" onclick={() => { conds = [emptyCondition()]; result = null; msg = null; onclear() }}>Clear</button>
-    {#if naming}
-      <input class="input sm nm" aria-label="Name for this query" placeholder="Name" bind:value={name} onkeydown={(e) => e.key === 'Enter' && save()} />
-      <button type="button" class="btn sm" disabled={!name.trim()} onclick={save}>Save</button>
-    {:else}
-      <button type="button" class="btn sm ghost" disabled={!sql.trim()} onclick={() => (naming = true)}>Save as…</button>
-    {/if}
-    {#if app.selections.length}
-      <select class="select sm" aria-label="Saved queries" bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }}>
-        <option value="">Saved…</option>
-        {#each app.selections as q (q.name)}<option value={q.name}>{q.name}</option>{/each}
-      </select>
-      {#if savedPick}<button type="button" class="btn sm ghost" aria-label="Delete {savedPick}" onclick={() => { app.removeSelection(savedPick); savedPick = '' }}><Icon name="trash" size={13} /></button>{/if}
-    {/if}
-    {#if msg}<span class="msg" class:bad={msg.kind === 'bad'} role={msg.kind === 'bad' ? 'alert' : 'status'} title={msg.text}>{msg.text}</span>{/if}
-  </div>
-
-  {#if tab === 'builder'}
-    <div class="conds">
-      {#each conds as c, i (i)}
-        {@const prob = compiled.problems.find((p) => p.row === i)}
-        <div class="crow">
-          {#if i === 0}
-            <span class="lead">Where</span>
-          {:else}
-            <button type="button" class="lead join" title="Switch between and / or" onclick={() => (join = join === 'AND' ? 'OR' : 'AND')}>{join === 'AND' ? 'and' : 'or'}</button>
-          {/if}
-          <select class="select sm" aria-label="Field" value={c.field} onchange={(e) => setField(i, e.currentTarget.value)}>
-            <option value="">field…</option>
-            {#each usable.filter((f) => f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-          </select>
-          {#if c.divideBy !== undefined}
-            <span class="fine">÷</span>
-            <select class="select sm" aria-label="Divided by" bind:value={c.divideBy}>
-              {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-            </select>
-            <button type="button" class="x" aria-label="Remove the division" onclick={() => (c.divideBy = undefined)}><Icon name="x" size={11} /></button>
-          {:else if c.field && types.get(c.field) === 'number'}
-            <button type="button" class="lnk" title="Divide by another field, to compare a rate" onclick={() => (c.divideBy = usable.find((f) => f.type === 'number' && f.name !== c.field && f.name !== '_zid')?.name ?? c.field)}>÷ field</button>
-          {/if}
-          <select class="select sm" aria-label="Comparison" bind:value={c.cmp}>
-            {#each cmpsFor(c.field) as k}<option value={k.id}>{k.label}</option>{/each}
-          </select>
-          {#if c.cmp !== 'isnull' && c.cmp !== 'notnull'}
-            {#if c.rhsField !== undefined}
-              <select class="select sm" aria-label="Compare with field" bind:value={c.rhsField}>
-                {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-              </select>
-              <button type="button" class="x" aria-label="Use a number instead" onclick={() => (c.rhsField = undefined)}><Icon name="x" size={11} /></button>
-            {:else}
-              <input class="input sm val" aria-label="Value" bind:value={c.value} placeholder={types.get(c.field) === 'text' ? 'text' : 'number'} />
-              {#if c.cmp === 'between'}<span class="fine">and</span><input class="input sm val" aria-label="Upper value" bind:value={c.value2} placeholder="number" />{/if}
-              {#if types.get(c.field) === 'number' && c.cmp !== 'between'}
-                <button type="button" class="lnk" title="Compare with another field instead of a number" onclick={() => (c.rhsField = usable.find((f) => f.type === 'number' && f.name !== '_zid')?.name ?? '')}>or field</button>
-              {/if}
-            {/if}
-          {/if}
-          {#if conds.length > 1}<button type="button" class="x" aria-label="Remove this condition" onclick={() => (conds = conds.filter((_, k) => k !== i))}><Icon name="x" size={11} /></button>{/if}
-          {#if i === conds.length - 1}<button type="button" class="lnk" onclick={() => (conds = [...conds, emptyCondition()])}>+ condition</button>{/if}
-          {#if prob && (c.field || conds.length > 1)}<span class="fine bad">{prob.text}</span>{/if}
-        </div>
-      {/each}
-    </div>
-  {:else}
-    <div class="sqlv">
-      <div class="tools">
-        <select class="select sm" aria-label="Insert a field" value="" onchange={(e) => { const v = e.currentTarget.value; if (v) { field = v; insert(fieldRef(v)) } e.currentTarget.value = '' }}>
-          <option value="">Insert field…</option>
-          {#each usable.filter((f) => f.name !== '_zid') as f (f.name)}<option value={f.name}>{f.name}</option>{/each}
-        </select>
-        {#each OPERATORS as o}<button type="button" class="op" title={o.title} onclick={() => insert(o.text)}>{o.label}</button>{/each}
-        <span class="sp"></span>
-        <select class="select sm" aria-label="Field to list values of" bind:value={field}>
-          <option value="">Values of…</option>
-          {#each usable.filter((f) => f.name !== '_zid') as f (f.name)}<option value={f.name}>{f.name}</option>{/each}
-        </select>
-        <button type="button" class="btn sm" disabled={!field || valuesBusy} onclick={getValues}>List</button>
-      </div>
-      {#if values}
-        <div class="vals" aria-label="Unique values of {field}">
-          {#each values as v}<button type="button" class="op" title="{fmtNum(v.n)} zones. Click to add." onclick={() => insert(literal(v.value))}>{v.value == null ? 'NULL' : String(v.value)}</button>{:else}<span class="fine">No values.</span>{/each}
-        </div>
+    <select class="meth" aria-label="Selection method" bind:value={mode}>
+      {#each MODES as m}<option value={m.id} disabled={m.id !== 'select' && !current?.length}>{m.label}</option>{/each}
+    </select>
+    <button type="button" class="go" disabled={busy} onclick={() => run(true)}>Select zones</button>
+    <button type="button" class="run" disabled={busy} onclick={() => run(false)}><Icon name="play" size={11} />Run</button>
+    <div class="links">
+      {#if naming}
+        <input class="ink nm" aria-label="Name for this query" placeholder="Name" bind:value={name} onkeydown={(e) => e.key === 'Enter' && save()} />
+        <button type="button" class="lnk" disabled={!name.trim()} onclick={save}>Save</button>
+      {:else}
+        <button type="button" class="lnk" disabled={!sql.trim()} onclick={() => (naming = true)}>Save as…</button>
       {/if}
-      <textarea id="zq-sql" aria-label="Query" bind:this={ta} bind:value={sql} oninput={() => (edited = true)} class="input mono" rows="3" spellcheck="false" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && run(false)}></textarea>
-      {#if loadError}<span class="fine bad">{loadError}</span>{/if}
+      <button type="button" class="lnk" onclick={() => { conds = [emptyCondition()]; result = null; msg = null; onclear() }}>Clear</button>
     </div>
-  {/if}
+    {#if app.selections.length}
+      <div class="links">
+        <select class="ink" aria-label="Saved queries" bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }}>
+          <option value="">Saved queries</option>
+          {#each app.selections as q (q.name)}<option value={q.name}>{q.name}</option>{/each}
+        </select>
+        {#if savedPick}<button type="button" class="x" aria-label="Delete {savedPick}" onclick={() => { app.removeSelection(savedPick); savedPick = '' }}><Icon name="trash" size={12} /></button>{/if}
+      </div>
+    {/if}
+    {#if msg}<p class="msg" class:bad={msg.kind === 'bad'} role={msg.kind === 'bad' ? 'alert' : 'status'}>{msg.text}</p>{/if}
+  </aside>
 
   {#if result}
     <div class="tw scroll res">
@@ -264,142 +263,243 @@
 
 <style>
   .zq {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 6px 12px 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 190px;
+    gap: 10px 28px;
+    padding: 14px 18px 12px;
     overflow: auto;
+    align-content: start;
   }
-  .bar,
-  .crow,
-  .tools,
-  .grp {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .grp {
-    gap: 0;
-  }
-  .grp :global(select) {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
-  .grp :global(.btn) {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .seg button {
-    border: 0;
-    background: none;
-    color: var(--muted);
-    padding: 3px 12px;
-    font-size: 12.5px;
-  }
-  .seg button.on {
-    background: var(--hover, rgba(127, 127, 127, 0.2));
-    color: inherit;
-    font-weight: 600;
-  }
-  .zq :global(select.select) {
-    width: auto;
-    max-width: 170px;
-  }
-  .nm {
-    width: 120px;
+  .main {
+    min-width: 0;
   }
   .conds {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 9px;
+    align-items: flex-start;
+  }
+  .crow {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 14px;
   }
   .lead {
-    width: 40px;
-    font-size: 12.5px;
+    min-width: 44px;
     color: var(--muted);
-    text-align: right;
   }
   .join {
     border: 0;
     background: none;
-    cursor: pointer;
+    padding: 0;
+    text-align: left;
+    font: inherit;
     font-weight: 600;
-    color: var(--link);
+    color: var(--accent);
+    cursor: pointer;
   }
-  .crow :global(.input.val) {
+  .mute {
+    color: var(--muted);
+  }
+  /* Controls that read as words in a sentence: no box, a dotted underline says "editable". */
+  .ink {
+    width: auto;
+    max-width: 200px;
+    border: 0;
+    border-bottom: 1px dotted var(--muted);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0 2px 1px;
+    appearance: none;
+    cursor: pointer;
+  }
+  input.ink {
+    cursor: text;
+    font-family: var(--mono, monospace);
+  }
+  .ink:hover,
+  .ink:focus-visible {
+    border-bottom: 1px solid var(--accent);
+    outline: none;
+  }
+  .ink option {
+    background: var(--panel, #1b1b1f);
+    color: inherit;
+  }
+  .val {
+    width: 84px;
+  }
+  .nm {
     width: 90px;
   }
   .lnk,
   .x {
     border: 0;
     background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 12.5px;
     color: var(--muted);
-    font-size: 12px;
-    padding: 2px 4px;
     cursor: pointer;
   }
-  .lnk:hover,
+  .lnk:hover:not(:disabled),
   .x:hover {
-    color: var(--link);
+    color: var(--accent);
+  }
+  .lnk:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .add {
+    margin-left: 54px;
   }
   .sqlv {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
-  .sp {
-    flex: 1;
+  .tools {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 13px;
   }
   .vals {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
-    max-height: 52px;
+    max-height: 50px;
     overflow: auto;
   }
   .op {
-    min-width: 28px;
-    padding: 2px 7px;
+    min-width: 26px;
+    padding: 1px 6px;
     border: 1px solid var(--line);
-    border-radius: 5px;
+    border-radius: 4px;
     background: none;
     color: inherit;
+    font: inherit;
     font-size: 12px;
+    cursor: pointer;
   }
   .op:hover {
-    border-color: var(--link);
+    border-color: var(--accent);
   }
-  .zq textarea.input {
+  .code {
     width: 100%;
-    max-width: none;
     resize: vertical;
+    border: 0;
+    border-left: 2px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: 13px/1.5 var(--mono, monospace);
+    padding: 2px 0 2px 12px;
+  }
+  .code:focus-visible {
+    outline: none;
+    border-left-color: var(--accent);
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: stretch;
+  }
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--line);
+  }
+  .seg button {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    background: none;
+    color: var(--muted);
+    padding: 2px 0 6px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .seg button.on {
+    color: inherit;
+    border-bottom-color: var(--accent);
+  }
+  .meth {
+    border: 0;
+    border-bottom: 1px dotted var(--muted);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12.5px;
+    padding: 2px 0;
+  }
+  .meth option {
+    background: var(--panel, #1b1b1f);
+  }
+  .go {
+    border: 0;
+    border-radius: 6px;
+    padding: 9px 12px;
+    background: var(--accent);
+    color: var(--on-accent, #1a1208);
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .go:disabled {
+    opacity: 0.5;
+  }
+  .run {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 12px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .run:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .links {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
   }
   .msg {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin: 0;
     font-size: 12.5px;
+    line-height: 1.4;
     color: var(--ok);
   }
   .msg.bad,
   .bad {
     color: var(--bad, #c0392b);
   }
-  .fine {
-    margin: 0;
-    font-size: 12px;
-    color: var(--muted);
+  .bad {
+    font-size: 12.5px;
   }
   .res {
+    grid-column: 1 / -1;
     max-height: 220px;
+  }
+  @media (max-width: 760px) {
+    .zq {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
