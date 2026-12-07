@@ -174,7 +174,8 @@ needs no new data first, then each new source behind the step that proves it can
   GitHub Actions job can republish reduced copies from this site's own origin. GitHub Pages sends
   `Access-Control-Allow-Origin: *` (checked on two other `github.io` sites).
 - This repository has no deploy workflow and no Pages site yet (`gh api .../pages` returns 404; the only branches are
-  `main` and `dev`). Step 0 fixes that, because the relay publishes through it.
+  `main` and `dev`). Nothing before step 4 needs a deploy, so the site is not published until the
+  [beta gate](#beta-gate) is near; step 0 is that deploy, placed just before step 4.
 - Already built, so not repeated below: margins of error per variable (`moe` option, `pipeline.ts`), control-total and
   "parts add up" checks, overlap detection, `data_dictionary.csv`, `methods.md` and `recipe.json` in the export,
   block-weighted and area-weighted allocation, and per-source per-year variable versions. Dasymetric allocation is
@@ -183,9 +184,10 @@ needs no new data first, then each new source behind the step that proves it can
 
 ```mermaid
 flowchart LR
-  S0[0 Ship the site] --> S3[3 Relay and sizing]
   S1[1 Reviewer checks] --> S2[2 Templates]
-  S2 --> S4[4 LODES jobs]
+  S3[3 Relay sizing, local] --> S0[0 Preview deploy]
+  S0 --> S4[4 LODES jobs]
+  S2 --> S4
   S3 --> S4
   S4 --> S5[5 PUMS and PopulationSim export]
   S2 --> S5
@@ -206,22 +208,20 @@ upload), **Tests** (in the existing pattern: unit tests in `src/lib/*.test.ts`, 
 (a number a test can check), **Needs**, and **Verify**. Every step also adds a line under Unreleased in
 [`CHANGELOG.md`](../CHANGELOG.md) and a note in `DECISIONS.md` for any choice that is not obvious.
 
-### Step 0. Ship the site
+### Beta gate
 
-- **Goal:** a GitHub Pages deploy from `dev` or `main`, so there is a real origin to publish data from and to test
-  against.
-- **Why:** the relay in step 3 and every later "data under this site" idea need Pages. Nothing is deployed today.
-- **Touches:** new `.github/workflows/pages.yml` (build with `npm run build`, upload `dist/`, deploy with the Pages
-  actions); `vite.config.ts` already uses a relative `base`. The build already gzips the DuckDB engine.
-- **Route:** none.
-- **Tests:** the workflow runs `npm run check`, `npm test` and `npm run build` before deploying; the existing e2e
-  suites stay local.
-- **Done when:** the site loads at its Pages URL, a run on the sample zones completes there, and the workflow fails on
-  a type error.
-- **Needs:** the repository owner enabling Pages with the "GitHub Actions" source.
-- **Verify:** the Pages per-file size limit (none is documented; git rejects pushed files over 100 MB, which may not
-  apply to artifacts uploaded by Actions), and whether `Range` requests get `206` answers on a large file (the header
-  `Accept-Ranges: bytes` is sent; a small file returned `200`).
+The site is not published for planners until every item here is true. Step 0's preview deploy comes earlier and is
+labelled "Preview", noindexed and not announced; "beta" is the first time an outside planner is told to rely on it.
+
+- Steps 1, 2 and 4 are done (reviewer checks, templates, jobs by sector).
+- At least one template (the four-step file or ActivitySim land use) exports end to end, with its gaps shown as gaps.
+- `npm run check`, `npm test` and the e2e suites pass, including `e2e/real-census.mjs`.
+- A known-limitations page exists, listing what the app cannot produce (for example parking cost and land-use acres)
+  and what each estimate rests on.
+- One MPO planner has run the app on their own zones and the notes from that run are in `DECISIONS.md` or the
+  changelog.
+- A version is tagged (`v0.2.0-beta.1`), the changelog has a dated section for it, and the "Preview" banner becomes a
+  "Beta" banner that still points to the limitations page.
 
 ### Step 1. Reviewer checks from data the app already has
 
@@ -273,19 +273,43 @@ upload), **Tests** (in the existing pattern: unit tests in `src/lib/*.test.ts`, 
 - **Why:** LODES is the largest data gap (jobs by sector) and its server sends no CORS header. A state's WAC file for
   one year is small (Rhode Island's 2022 file is 230 KB compressed), but 51 states by 23 years may not fit the 1 GB
   site limit.
-- **Touches:** new `scripts/relay/` (download, reduce, write Parquet, write a manifest), a scheduled
-  `.github/workflows/relay.yml`, and `public/data/` served by Pages. Reduced columns: block id, `C000`, the 20
+- **Touches:** new `scripts/relay/` (download, reduce, write Parquet, write a manifest), run **locally** in this step.
+  Its scheduled `.github/workflows/relay.yml` and the `public/data/` files served by Pages come with step 0 and
+  step 4. Reduced columns: block id, `C000`, the 20
   `CNS*` sectors, and the job type; nothing demographic. One file per state and year, plus a manifest with source URL,
   retrieval date, checksum and the LODES technical document revision.
-- **Route:** CI relay, published on this site's origin.
-- **Tests:** a script that checks every published file against its manifest checksum; a vitest test of the reducer on
+- **Route:** CI relay, published on this site's origin once step 0 exists; this step only measures.
+- **Tests:** a script that checks every reduced file against its manifest checksum; a vitest test of the reducer on
   a small sample file.
 - **Done when:** a table lists, for five states of different sizes, the reduced file size per year, and the full
   projection (states × years kept) is under 600 MB, leaving room for later datasets. If it is not, the plan changes
   to keep the most recent years only plus the years a planner asks for, fetched through the relay on demand.
-- **Needs:** step 0.
+- **Needs:** nothing (it runs locally).
 - **Verify:** whether the Actions runner can reach `lehd.ces.census.gov` reliably (the server is public over HTTPS;
   rate limits were not tested); the file-size projection; `JT00` versus `JT01` as the default job type.
+
+### Step 0. Preview deploy (done just before step 4)
+
+- **Goal:** a GitHub Pages deploy, labelled and unlisted, so the relay has an origin to publish data from. It is **not**
+  the beta launch (see the [beta gate](#beta-gate)).
+- **Why:** step 4 needs relay files served with CORS from this site. Nothing deploys today. The repository is public, so
+  a Pages site would be public too; the safeguards below keep it a preview.
+- **Touches:** new `.github/workflows/pages.yml` (build with `npm run build`, upload `dist/`, deploy with the Pages
+  actions); `index.html` gets `<meta name="robots" content="noindex">`; a visible "Preview" banner in the app shell
+  that links to the known-limitations page; `vite.config.ts` already uses a relative `base`. The build already gzips
+  the DuckDB engine.
+- **Route:** none.
+- **Tests:** the workflow runs `npm run check`, `npm test` and `npm run build` before deploying; the existing e2e
+  suites stay local.
+- **Done when:** the site loads at its Pages URL, a run on the sample zones completes there, and the workflow fails on
+  a type error.
+- **Needs:** the repository owner enabling Pages with the "GitHub Actions" source.
+- **Verify before this step, with a throwaway deploy** (a separate repository, taken down afterwards, unlinked and
+  with the same noindex tag, since it is still public): the base path; the gzipped engine and the self-hosted
+  `duckdb-ext` files load; browser calls from the `github.io` origin to the Census API, TIGERweb and NCES; `Range`
+  requests get `206` answers on a large file (the header `Accept-Ranges: bytes` is sent, a small file returned `200`);
+  and the Pages per-file size limit (none is documented; git rejects pushed files over 100 MB, which may not apply to
+  artifacts uploaded by Actions).
 
 ### Step 4. Jobs by sector through the existing block split
 
@@ -300,7 +324,7 @@ upload), **Tests** (in the existing pattern: unit tests in `src/lib/*.test.ts`, 
   summed over all zones plus jobs outside zones equal the file's total; a `real-census.mjs` check on one small state.
 - **Done when:** for the test state, zone jobs + unallocated jobs = the state file's `C000` exactly, the 20 sectors sum
   to `C000` in every zone, and a county of the sample zones matches the LODES county total.
-- **Needs:** steps 2 and 3.
+- **Needs:** steps 0, 2 and 3.
 - **Verify:** two cases follow existing rules and must be tested: (1) LODES8 is enumerated by **2020 blocks**, so a run
   whose census setting is 2010 must place jobs by 2020 block points (the app already places blocks of one census into
   the block groups of another by internal point); (2) a target year later than the newest LODES year (2025 now) has

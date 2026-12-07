@@ -222,18 +222,18 @@ Points worth settling early:
 The step-by-step build order, with files, tests and numeric completion criteria, is in
 [PIPELINE.md](PIPELINE.md#build-plan). In short:
 
-0. **Ship the site** (no deploy exists yet; the relay needs it).
-1. **Reviewer checks** from data the app already has.
-2. **Templates as data**: columns, sector grouping, zone-id rules, gaps shown as gaps.
-3. **Relay and sizing spike** for LODES.
-4. **Jobs by sector** through the existing block split.
-5. **PUMS joint household tables and the PopulationSim export**, accepted only when PopulationSim runs on it.
-6. **R and Python script export**, after the sources that feed it.
-7. **Overture spike** with a go or no-go.
-8. **Trust**: per-zone uncertainty flags and reconciliation (margins of error themselves are already built).
-9. **Forecasting.**
-10. **Built environment and special generators**, if step 7 passes.
-11. **Later**: browser synthesis, CTPP, local NCES files, archived datasets, community templates.
+- **Step 1.** **Reviewer checks** from data the app already has.
+- **Step 2.** **Templates as data**: columns, sector grouping, zone-id rules, gaps shown as gaps.
+- **Step 3.** **Relay and sizing spike** for LODES, run locally.
+- **Step 0.** **Preview deploy**, unlisted and noindexed, just before step 4 (the relay needs an origin). Publishing for planners waits for the beta gate.
+- **Step 4.** **Jobs by sector** through the existing block split.
+- **Step 5.** **PUMS joint household tables and the PopulationSim export**, accepted only when PopulationSim runs on it.
+- **Step 6.** **R and Python script export**, after the sources that feed it.
+- **Step 7.** **Overture spike** with a go or no-go.
+- **Step 8.** **Trust**: per-zone uncertainty flags and reconciliation (margins of error themselves are already built).
+- **Step 9.** **Forecasting.**
+- **Step 10.** **Built environment and special generators**, if step 7 passes.
+- **Step 11.** **Later**: browser synthesis, CTPP, local NCES files, archived datasets, community templates.
 
 ## 11. Risks and open questions
 
