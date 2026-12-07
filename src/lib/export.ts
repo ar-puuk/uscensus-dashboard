@@ -59,6 +59,8 @@ export interface ExportContext {
   parentField?: string
   /** Reasonableness checks shown on the Review step, written into methods.md. */
   checks?: CheckReport
+  /** Queries the user saved on the Review step, with how many zones each returns. */
+  selections?: { name: string; sql: string; count: number }[]
 }
 
 export interface ExportOptions {
@@ -234,7 +236,7 @@ function methodsMd(ctx: ExportContext, fields: ExportedField[], crsLabel: string
     ...r.columns.map((c) => `- ${c.name}: ${Math.round(c.zones).toLocaleString()} in zones of ${Math.round(c.region).toLocaleString()} in the counties read (${pct(c.zones, c.region)}).${c.unallocated ? ` ${Math.round(c.unallocated).toLocaleString()} could not be split (block groups with zero weight).` : ''}`),
     ...r.parts.map((p) => `- ${p.label}: parts add up to the table total in ${p.zonesOk} of ${p.zones} zones.`),
     ...r.notes.map((n) => `- ${n}`),
-    ...(ctx.checks ? checksMarkdown(ctx.checks) : []),
+    ...(ctx.checks ? checksMarkdown(ctx.checks, ctx.selections) : []),
     '',
     '## Fields',
     '',

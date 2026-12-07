@@ -223,59 +223,39 @@ labelled "Preview", noindexed and not announced; "beta" is the first time an out
 - A version is tagged (`v0.2.0-beta.1`), the changelog has a dated section for it, and the "Preview" banner becomes a
   "Beta" banner that still points to the limitations page.
 
-### Step 1. Starting checks on the Review step (built)
+### Step 1. Automatic errors, and select-by-attributes for everything else (built)
 
-- **Goal:** some checks a planner can run on a result without writing anything, with no claim to be a standard.
-- **Why (read 2026-12-06):** the published guidance found (a federal validation manual and several state agencies'
-  model manuals) describes the same checks without numeric limits: sum zones to control totals, map ratios and
-  densities, find outliers by robust statistics, look for households with no people. The few numbers that exist differ
-  from agency to agency. So the app names no agency and sets no limit; the planner decides what is acceptable.
-- **Built:** `src/lib/checks.ts` (pure functions over the result rows) and a "Reasonableness" block in the Review
-  sidebar. **Consistency** rules hold in any region: no data, negative counts, households without people or the
-  reverse, population not equal to household plus group quarters, households above housing units, fewer than one
-  person per household. **Screens** compare zones with each other by robust z-score of log(ratio) (median and MAD,
-  threshold 3.5, ratio screens skip zones under 10 households or units): household size, occupancy, and people and
-  households per acre (high side only), plus an information-only flag for mostly-group-quarters zones. An optional
-  persons-per-household limit is empty until the user sets one. **Study-area rates** (persons per household,
-  households per unit, group quarters share) are shown without judgement. Each rule lists its count, a reason, the
-  worst examples and "Show on map". A rule a run cannot evaluate is counted as not run, never as passed. `methods.md`
-  gets a "Reasonableness checks" section with the limits and counts.
-- **Tests:** `src/lib/checks.test.ts` (seeded violations per rule, the optional limit, robust screens, skipped rules,
-  the methods text); `e2e/ui-smoke.mjs` opens the panel and sets the limit. On the real Salt Lake County fixture (251
-  TAZs, real Census data) the 2020 run raises no consistency findings and flags 13 low-occupancy zones and 2
-  group-quarters zones; the 2024 run adds one zone with no data. Whether the 13 are real or false positives has not
-  been looked at.
-- **Verify:** the 3.5 threshold and the 10-household minimum are this app's choices; check them with an MPO planner on
-  real zones.
-
-### Step 1b. Checks you write yourself, inside Review
-
-- **Goal:** anyone can state their own test ("zones where jobs per household is above 5", "households above units")
-  and see which zones fail it, without leaving Review and without the app deciding what is acceptable.
-- **Why:** agencies disagree on limits, and a planner knows their region. The starting checks should be examples that
-  can be read, copied and changed, not a hidden rule set.
-- **Design (part of Review, not a new tab).** The Review sidebar's "Reasonableness" block becomes "Checks" with two
-  lists, **Starting checks** and **Your checks**. Selecting a check opens it in the panel under the map where the zone
-  table and the existing SQL runner already live, with three views of the same thing:
-  - **Result:** the flagged zones as a table, plus "Show on map", a count, and an export of the flagged ids.
-  - **Builder:** rows of *condition* (a column, a ratio of two columns, a column per acre, or "is an outlier among
-    zones") + *operator* + *value or another column*, joined by AND or OR, with a live count. It writes the SQL.
-  - **SQL:** the query itself, editable. A check is `SELECT _zid, <reason> FROM result WHERE …`; it must be read-only.
-- **The starting checks become SQL.** Each starting check is stored as a SQL string, so a user sees exactly what ran,
-  can "Copy to edit", and the TypeScript rules in `checks.ts` are replaced by them (one source of truth). The outlier
-  screen is written with DuckDB's `median` and a window, which stays readable.
-- **Saving.** Your checks are kept in the browser and written into `recipe.json` and `methods.md` (name, SQL, count),
-  so a run can be repeated and reviewed. The R and Python script export (step 6) includes them.
-- **Touches:** `src/steps/Review.svelte` (sidebar list, panel views; the SQL runner already exists there), new
-  `src/lib/checks.ts` replaced by SQL definitions plus a runner over DuckDB, `src/lib/export.ts` and the recipe.
-- **Tests:** each starting check as SQL against a seeded `result` table in `e2e/engine.mjs` gives the same ids as
-  today's unit tests; a builder test that conditions produce the expected SQL; a test that a non-SELECT statement is
-  refused.
-- **Done when:** every starting check reproduces its present result from SQL, a check written in the builder and the
-  same one written as SQL flag the same zones, and a saved check survives a recipe round trip.
-- **Needs:** step 1.
-- **Verify:** how to word "outlier among zones" in the builder so a non-statistician can use it; whether per-acre
-  needs a zone-area column added to `result`.
+- **Goal:** the app flags only what cannot be true in any region, and leaves every judgement to the planner.
+- **Why (read 2026-12-06):** the guidance found (a federal validation manual and several state agencies' model
+  manuals) describes the same checks without common numeric limits, and the few numbers that exist differ between
+  agencies. So the app names no agency and sets no limit.
+- **Automatic (`src/lib/checks.ts`, "Impossible values" at the top of the Review sidebar):** households but no people,
+  people in households but no households, fewer than one person per household, negative counts, population not equal
+  to household population plus group quarters, households above housing units. Each shows a count, a reason, the worst
+  examples and "Show on map". A rule a run cannot evaluate (no household columns) is reported as not run, never as
+  passed. `methods.md` gets a "Zone checks" section.
+- **User-written (`src/components/ZoneQuery.svelte`, the **Query** button under the map):** one query with two views
+  of the same thing.
+  - **Builder:** rows of *field*, optional *÷ field* (a rate), *comparison* (is, is not, greater, at least, less, at
+    most, between, contains, starts with, is missing) and a *number or another field*, joined by "all" or "any". It
+    writes the SQL.
+  - **SQL:** that same statement, editable, with a field list (double-click to add), operator buttons and "Get unique
+    values". Hand edits are kept until the builder changes again.
+  - **Run** shows the result as a table. **Select zones** (new selection, add to, remove from, select from current)
+    highlights the zones the query returns, matched by `_zid`; a query without `_zid` says so.
+  - `zone_fields` is the result plus `ACRES` (zone area), so `TOTPOP / ACRES` works. One statement at a time.
+  - **Save as…** keeps a named query in the browser, in `recipe.json` and in `methods.md` with how many zones it returns.
+- **Design sources:** the attribute-selection dialog of desktop GIS, and typed per-column filters compiled to one
+  `WHERE` with quoted literals (as in the author's spatial-sql-explorer). The code is this project's own.
+- **Tests:** `checks.test.ts` (each automatic rule, and that unusual but possible values are not flagged),
+  `select.test.ts` (guards, builder statement, selection methods, literals), `conditions.test.ts` (the builder's
+  SQL); `e2e/ui-smoke.mjs` builds a rate condition in the builder, selects, checks the SQL view shows the same query, then runs a broken
+  and a working query there. On the real Salt Lake County fixture (251 TAZs) the 2020 run has no impossible values.
+- **Still to do:** a starter set of example selections users can load (kept empty on purpose for now); selecting by
+  clicking zones on the map; Georgia-style jobs rules wait for step 4 and need no code, only a selection a user can
+  write once jobs exist.
+- **Verify:** wording of the builder for non-statisticians (test with a planner); whether the result panel needs more
+  height on small screens.
 
 ### Step 2. Templates as data
 

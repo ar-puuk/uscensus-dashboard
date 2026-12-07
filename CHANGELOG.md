@@ -8,10 +8,12 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
-- **Starting checks on the Review step**: consistency rules (households without people, population not equal to
-  household plus group quarters, households above housing units, negative counts), robust outlier screens for household
-  size, occupancy and density, and study-area rates. No agency's limits are built in; an optional household-size limit
-  is empty until set. Written into `methods.md`. A plan for checks users write themselves is in `docs/PIPELINE.md`.
+- **Automatic errors and select-by-attributes on the Review step.** Only values that cannot be true are flagged
+  automatically (households without people or the reverse, fewer than one person per household, negative counts,
+  parts that do not add up, households above units). Everything else is the user's to define in the **Query** editor:
+  one **Query** with two views of the same thing: a row builder (field, optional rate, comparison, value or field) and
+  the SQL it writes, editable, with field list, operators and unique values. Run shows a table; Select zones
+  highlights the zones returned. Queries can be saved and are written into the recipe and `methods.md`.
 - **Beta gate in `docs/PIPELINE.md`**: the site stays unpublished until a stated checklist is met; the Pages deploy
   (step 0) moves to just before the LODES step and starts as a labelled, noindexed preview.
 - **Build plan in `docs/PIPELINE.md`**: twelve steps (0 to 11) from deploying the site to forecasting, each with files,

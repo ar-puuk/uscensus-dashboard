@@ -6,6 +6,8 @@
   import { app, compactNum, fmtNum } from '../lib/state.svelte'
   import { query, type Row } from '../lib/db'
   import { runChecks } from '../lib/checks'
+  import { prepareArea, runStatement } from '../lib/select'
+  import ZoneQuery from '../components/ZoneQuery.svelte'
 
   // Map layers (block points are also how "Show on map" shows blocks outside the zones).
   let layer = $state<Layer>('zones')
@@ -36,28 +38,6 @@
   }
 
 
-  // SQL console
-  let sqlOpen = $state(false)
-  let sql = $state('SELECT * EXCLUDE (geom, _zid)\nFROM result\nORDER BY 2 DESC\nLIMIT 20')
-  let sqlRows = $state.raw<Row[] | null>(null)
-  let sqlErr = $state('')
-  let sqlMs = $state(0)
-  let sqlBusy = $state(false)
-  async function runSql() {
-    sqlBusy = true
-    sqlErr = ''
-    const t0 = performance.now()
-    try {
-      const rs = await query(sql)
-      sqlRows = rs.map((row) => Object.fromEntries(Object.entries(row).filter(([, v]) => !(v instanceof Uint8Array))))
-      sqlMs = Math.round(performance.now() - t0)
-    } catch (e) {
-      sqlErr = String((e as Error)?.message ?? e)
-      sqlRows = null
-    } finally {
-      sqlBusy = false
-    }
-  }
   const cell = (v: unknown) => (typeof v === 'number' ? fmtNum(v, 3) : typeof v === 'bigint' ? v.toString() : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))
 
   let mapRef: ReturnType<typeof MapView> | undefined = $state()
@@ -94,14 +74,40 @@
     })
   })
 
-  // Reasonableness checks run on the loaded rows, so changing a limit updates them at once.
-  const checks = $derived(app.result && rows.length ? runChecks(rows, { config: app.checkCfg, areaKm2: app.zoneArea }) : null)
+  // Automatic checks: only values that cannot be true. Anything a matter of judgement is the user's to select.
+  const checks = $derived(app.result && rows.length ? runChecks(rows) : null)
   $effect(() => {
     app.checkReport = checks
   })
   let openRule = $state('')
   const zoneName = (id: number) => String(rows.find((x) => Number(x._zid) === id)?.[app.idField] ?? id)
-  const SEV = { error: 'alert', warn: 'alert', info: 'info' } as const
+
+  // Select by attributes: zone areas go into a temp table so conditions can use ACRES.
+  let queryOpen = $state(false)
+  let picked = $state.raw<number[] | null>(null)
+  let areaReady = $state(false)
+  $effect(() => {
+    void app.resultSig
+    areaReady = false
+    picked = null
+    if (!app.result || app.running || !rows.length) return
+    prepareArea(app.zoneArea).then(() => (areaReady = true))
+  })
+  // Counts for the saved selections, for the methods note.
+  $effect(() => {
+    if (!areaReady) return
+    const list = app.selections
+    Promise.all(list.map((x) => runStatement(x.sql).then((r) => r.ids?.length ?? r.rows.length).catch(() => 0))).then((ns) => (app.selCounts = Object.fromEntries(list.map((x, i) => [x.name, ns[i]]))))
+  })
+  function applyPick(ids: number[], label: string) {
+    picked = ids
+    app.highlight = { ids, label }
+    mapRef?.fitIds(ids)
+  }
+  function clearPick() {
+    picked = null
+    app.highlight = null
+  }
 
   /** Share mode: the column's _SH column when the run wrote one, else its share of its variable's columns. */
   const shareOf = $derived.by(() => {
@@ -162,9 +168,14 @@
   const fmtV = (v: number) =>
     mode === 'share' || (isRate && Math.abs(v) <= 1.5) ? `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%` : mode === 'density' ? (v < 10 ? v.toFixed(2) : compactNum(v)) : compactNum(v)
 
+  const shown = $derived.by(() => {
+    if (!picked) return rows
+    const keep = new Set(picked)
+    return rows.filter((r) => keep.has(Number(r._zid)))
+  })
   const sorted = $derived.by(() => {
-    if (!sortCol) return rows
-    const s = [...rows].sort((a, b) => {
+    if (!sortCol) return shown
+    const s = [...shown].sort((a, b) => {
       const x = a[sortCol]
       const y = b[sortCol]
       if (typeof x === 'number' && typeof y === 'number') return x - y
@@ -300,35 +311,11 @@
           <button class="btn ghost sm" type="button" onclick={() => (tableOpen = !tableOpen)}><Icon name="table" size={15} />Zone table<Icon name={tableOpen ? 'chevd' : 'chev'} size={14} /></button>
           <span class="mono dimc">{fmtNum(rows.length)} rows × {tableCols.length} columns</span>
           {#if app.stale}<span class="badge warn">Out of date: settings changed</span>{/if}
-          <button class="btn sm sqlbtn" type="button" aria-pressed={sqlOpen} onclick={() => { sqlOpen = !sqlOpen; tableOpen = true }}><Icon name="cmd" size={13} />SQL</button>
+          {#if picked}<span class="mono dimc">{fmtNum(picked.length)} selected</span><button class="btn sm ghost" type="button" onclick={clearPick}>Clear selection</button>{/if}
+          <button class="btn sm sqlbtn" type="button" aria-pressed={queryOpen} disabled={!areaReady} onclick={() => { queryOpen = !queryOpen; tableOpen = true }}><Icon name="cmd" size={13} />Query</button>
         </div>
-        {#if tableOpen && sqlOpen}
-          <div class="sqlc">
-            <div class="sqled">
-              <textarea class="input mono" spellcheck="false" bind:value={sql} rows="4" aria-label="SQL query" onkeydown={(e) => (e.ctrlKey || e.metaKey) && e.key === 'Enter' && runSql()}></textarea>
-              <div class="sqla">
-                <button class="btn sm primary" type="button" onclick={runSql} disabled={sqlBusy}><Icon name="play" size={12} />Run</button>
-                <span class="fine">Ctrl+Enter · DuckDB in this tab. Tables: <span class="mono">result, zones, blocks, block_out, acs_wide, dec_wide, zb</span></span>
-              </div>
-            </div>
-            {#if sqlErr}<div class="alert bad"><Icon name="alert" />{sqlErr}</div>{/if}
-            {#if sqlRows}
-              <div class="tw scroll sqlr">
-                {#if sqlRows.length}
-                  {@const cols = Object.keys(sqlRows[0])}
-                  <table>
-                    <thead><tr>{#each cols as c}<th>{c}</th>{/each}</tr></thead>
-                    <tbody>
-                      {#each sqlRows.slice(0, 500) as row}
-                        <tr>{#each cols as c}<td class:num={typeof row[c] === 'number'}>{cell(row[c])}</td>{/each}</tr>
-                      {/each}
-                    </tbody>
-                  </table>
-                {/if}
-                <p class="more">{fmtNum(sqlRows.length)} rows{sqlRows.length > 500 ? ' (showing 500)' : ''} · {sqlMs} ms</p>
-              </div>
-            {/if}
-          </div>
+        {#if tableOpen && queryOpen}
+          <ZoneQuery current={picked} onapply={applyPick} onclear={clearPick} />
         {:else if tableOpen}
           <div class="tw scroll">
             <table>
@@ -351,7 +338,7 @@
                 {/each}
               </tbody>
             </table>
-            {#if rows.length > 500}<p class="more">Showing 500 of {fmtNum(rows.length)} zones, sorted by {sortCol}. The export has all of them.</p>{/if}
+            {#if shown.length > 500}<p class="more">Showing 500 of {fmtNum(shown.length)} zones, sorted by {sortCol}. The export has all of them.</p>{/if}
           </div>
         {/if}
       </section>
@@ -372,6 +359,28 @@
         <div class="alert warn"><Icon name="refresh" size={15} /><span>Settings changed since this run. <button class="linkbtn" type="button" onclick={() => app.run()}>Run again</button></span></div>
       {/if}
       {#if r}
+        {#if checks}
+          <section>
+            <h3 class="eyebrow">Impossible values · {checks.findings.length}</h3>
+            {#each checks.findings as f (f.rule.id)}
+              <div class="wcard err">
+                <span class="warn"><Icon name="alert" size={15} /></span>
+                <span class="f">
+                  <button class="linkbtn" type="button" aria-expanded={openRule === f.rule.id} onclick={() => (openRule = openRule === f.rule.id ? '' : f.rule.id)}>{f.rule.label}</button>
+                  <span class="mono v">{f.ids.length} {f.ids.length === 1 ? 'zone' : 'zones'}</span>
+                  <button class="linkbtn" type="button" onclick={() => { app.highlight = { ids: f.ids, label: `${f.ids.length} zones: ${f.rule.label.toLowerCase()}` }; mapRef?.fitIds(f.ids) }}>Show on map</button>
+                  {#if openRule === f.rule.id}
+                    <span class="fine">{f.rule.help}</span>
+                    {#each f.examples as ex}<span class="fine mono">Zone {zoneName(ex.id)}: {ex.text}</span>{/each}
+                  {/if}
+                </span>
+              </div>
+            {:else}
+              <div class="ck"><span class="ok"><Icon name="check" size={15} /></span><span class="f">None found{checks.skipped.length ? `; ${checks.skipped.length} ${checks.skipped.length === 1 ? 'check' : 'checks'} could not run (no ${checks.missing.join(', ')})` : ''}.</span></div>
+            {/each}
+            <p class="fine">Anything that is a matter of judgement, such as unusually large households or dense zones, is yours to define: use <b>Query</b> under the map.</p>
+          </section>
+        {/if}
         <section>
           <h3 class="eyebrow">Control totals</h3>
           <div class="ct">
@@ -395,49 +404,6 @@
             {#each r.parts as p}
               <div class="ck"><span class={p.zonesOk === p.zones ? 'ok' : 'warn'}><Icon name={p.zonesOk === p.zones ? 'check' : 'alert'} size={15} /></span><span class="f">{p.label}</span><span class="mono v">{p.zonesOk} / {p.zones}</span></div>
             {/each}
-          </section>
-        {/if}
-        {#if checks}
-          <section>
-            <h3 class="eyebrow">Reasonableness · {checks.findings.filter((f) => f.rule.severity !== 'info').length} to look at</h3>
-            <p class="fine">Starting points, not a standard. Change the limits, or write your own checks.</p>
-            <div class="lim">
-              <label>Persons per household above
-                <input class="input sm mono" type="number" min="1" step="0.5" placeholder="none" value={app.checkCfg.maxPph ?? ''} oninput={(e) => (app.checkCfg = { ...app.checkCfg, maxPph: e.currentTarget.value === '' ? null : +e.currentTarget.value })} />
-              </label>
-              <label>Outlier score above
-                <input class="input sm mono" type="number" min="2" step="0.5" value={app.checkCfg.outlierK} oninput={(e) => (app.checkCfg = { ...app.checkCfg, outlierK: Math.max(1, +e.currentTarget.value || 3.5) })} />
-              </label>
-            </div>
-            {#each checks.findings as f (f.rule.id)}
-              <div class="ck">
-                <span class={f.rule.severity === 'info' ? 'dim' : 'warn'}><Icon name={SEV[f.rule.severity]} size={15} /></span>
-                <span class="f">
-                  <button class="linkbtn" type="button" aria-expanded={openRule === f.rule.id} onclick={() => (openRule = openRule === f.rule.id ? '' : f.rule.id)}>{f.rule.label}</button>
-                  <span class="mono v">{f.ids.length}</span>
-                  <button class="linkbtn" type="button" onclick={() => { app.highlight = { ids: f.ids, label: `${f.ids.length} zones: ${f.rule.label.toLowerCase()}` }; mapRef?.fitIds(f.ids) }}>Show on map</button>
-                  {#if openRule === f.rule.id}
-                    <span class="fine">{f.rule.help}</span>
-                    {#each f.examples as ex}<span class="fine mono">Zone {zoneName(ex.id)}: {ex.text}</span>{/each}
-                  {/if}
-                </span>
-              </div>
-            {:else}
-              <div class="ck"><span class="ok"><Icon name="check" size={15} /></span><span class="f">No zone stands out ({fmtNum(checks.zones)} checked)</span></div>
-            {/each}
-            {#if checks.skipped.length}
-              <p class="fine" title={checks.skipped.map((s) => `${s.rule}: ${s.why}`).join('; ')}>
-                {checks.skipped.length} {checks.skipped.length === 1 ? 'check' : 'checks'} not run{checks.missing.length ? `: this run has no ${checks.missing.join(', ')}. Add the Population & housing variables to run them.` : '.'}
-              </p>
-            {/if}
-            {#if checks.region.length}
-              <dl class="src">
-                {#each checks.region as g}
-                  <dt>{g.label}</dt><dd class="mono">{g.value}</dd>
-                {/each}
-              </dl>
-              <p class="fine">Study-area rates: compare them with your last model's and with the ACS for your region.</p>
-            {/if}
           </section>
         {/if}
         <section>
@@ -583,37 +549,6 @@
   .sqlbtn[aria-pressed='true'] {
     border-color: var(--accent);
     color: var(--accent);
-  }
-  .sqlc {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 0 16px 10px;
-    min-height: 0;
-    flex: 1;
-    overflow: auto;
-  }
-  .sqled textarea {
-    width: 100%;
-    height: auto;
-    min-height: 84px;
-    padding: 8px 10px;
-    font-size: 12.5px;
-    line-height: 1.5;
-    resize: vertical;
-  }
-  .sqla {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 6px;
-  }
-  .sqla .fine {
-    margin: 0;
-  }
-  .sqlr {
-    flex: none;
-    max-height: none;
   }
   .hist {
     position: relative;
@@ -1009,21 +944,6 @@
   }
   .src dd {
     color: var(--muted);
-  }
-  .lim {
-    display: grid;
-    gap: 6px;
-    margin: 6px 0 8px;
-    font-size: 12.5px;
-  }
-  .lim label {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-  }
-  .lim input {
-    width: 80px;
   }
   .dim {
     color: var(--muted);

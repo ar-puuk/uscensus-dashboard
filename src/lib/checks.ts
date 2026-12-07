@@ -1,11 +1,8 @@
 /**
- * Reasonableness checks on the zone table: starting points a reviewer can accept, change or replace.
+ * Automatic checks on the zone table: only values that cannot be true in any region.
  *
- * Nothing here is a standard. The rules come in three kinds:
- *
- *  - consistency: combinations that cannot be true in any region (households with no people, parts that do not add up);
- *  - screen: zones that stand out from the others, by robust statistics, with no fixed limit unless the user sets one;
- *  - region: study-area rates to compare with local history and with the user's own expectations.
+ * Anything that is a matter of judgement (what counts as a large household, a dense zone, an unusual occupancy rate)
+ * is left to the user, who writes the test in the "Select by attributes" editor on the Review step.
  *
  * Pure functions over plain rows, so they are tested without a browser.
  */
@@ -22,26 +19,10 @@ export interface Roles {
 }
 export const DEFAULT_ROLES: Roles = { pop: 'TOTPOP', hhpop: 'HHPOP', gq: 'GQPOP', hh: 'HH', du: 'DU' }
 
-export interface CheckConfig {
-  /** Persons per household above which a zone is flagged. Null = no fixed limit (the default). */
-  maxPph: number | null
-  /** Zones with fewer households (or units) than this are left out of ratio screens: small counts make noisy ratios. */
-  minHh: number
-  /** Robust z-score above which a zone is flagged as an outlier. */
-  outlierK: number
-}
-
-export const DEFAULT_CONFIG: CheckConfig = { maxPph: null, minHh: 10, outlierK: 3.5 }
-
-export type Kind = 'consistency' | 'screen'
-export type Severity = 'error' | 'warn' | 'info'
-
 export interface Rule {
   id: string
-  kind: Kind
-  severity: Severity
   label: string
-  /** Why a reviewer cares. */
+  /** Why it is an error. */
   help: string
 }
 
@@ -49,80 +30,36 @@ export interface Finding {
   rule: Rule
   /** `_zid` of each flagged zone. */
   ids: number[]
-  /** The worst few, with the value that tripped the rule. */
+  /** The worst few, with the values that tripped the rule. */
   examples: { id: number; text: string }[]
 }
 
-export interface RegionStat {
-  label: string
-  value: string
-  /** False when a state limit is set and not met. */
-  ok: boolean | null
-  note?: string
-}
-
 export interface CheckReport {
-  config: CheckConfig
   zones: number
   findings: Finding[]
-  /** Rules that could not run, and why (a missing column, too few zones). */
+  /** Rules that could not run, and why. */
   skipped: { rule: string; why: string }[]
   /** Result columns the rules wanted and the run lacks, once each. */
   missing: string[]
-  region: RegionStat[]
 }
 
-const R = (id: string, kind: Kind, severity: Severity, label: string, help: string): Rule => ({ id, kind, severity, label, help })
-
 export const RULES = {
-  noData: R('noData', 'consistency', 'warn', 'Zones with no data', 'No population, households or housing units. A zone left empty by mistake is the most common input error.'),
-  negative: R('negative', 'consistency', 'error', 'Negative counts', 'A count below zero. Differences of ACS estimates (such as group quarters) can go negative in small zones.'),
-  hhNoPeople: R('hhNoPeople', 'consistency', 'error', 'Households without people', 'A household is an occupied unit, so households need household population.'),
-  peopleNoHh: R('peopleNoHh', 'consistency', 'error', 'People in households without households', 'Household population with zero households.'),
-  partsPop: R('partsPop', 'consistency', 'error', 'Population is not household population plus group quarters', 'Total population should equal household population plus group quarters.'),
-  hhOverDu: R('hhOverDu', 'consistency', 'error', 'More households than housing units', 'Occupied units cannot exceed units.'),
-  pphBelowOne: R('pphBelowOne', 'consistency', 'error', 'Fewer than 1 person per household', 'Every household has at least one person.'),
-  pphMax: R('pphMax', 'screen', 'warn', 'Persons per household above the limit', 'Above the limit you set. Group quarters population is not counted.'),
-  pphOutlier: R('pphOutlier', 'screen', 'warn', 'Unusual household size', 'Persons per household far from the other zones (robust outlier screen).'),
-  occOutlier: R('occOutlier', 'screen', 'warn', 'Unusual occupancy', 'Households per housing unit far from the other zones: very high vacancy, or units that are mostly seasonal or new.'),
-  popDensityOutlier: R('popDensityOutlier', 'screen', 'warn', 'Unusually dense: people per acre', 'Far above the other zones. Often group quarters, a zone drawn too small, or a block assigned to the wrong zone.'),
-  hhDensityOutlier: R('hhDensityOutlier', 'screen', 'warn', 'Unusually dense: households per acre', 'Far above the other zones; likely multifamily or a boundary problem.'),
-  gqHeavy: R('gqHeavy', 'screen', 'info', 'Mostly group quarters', 'More than half the population lives in group quarters (dormitories, prisons, nursing homes). These residents often make few trips on the network, so a model may treat them differently.'),
+  negative: { id: 'negative', label: 'Negative counts', help: 'A count below zero. Differences of ACS estimates (such as group quarters) can go negative in small zones.' },
+  hhNoPeople: { id: 'hhNoPeople', label: 'Households but no people', help: 'A household is an occupied unit, so it has residents.' },
+  peopleNoHh: { id: 'peopleNoHh', label: 'People in households but no households', help: 'Household population with zero households.' },
+  pphBelowOne: { id: 'pphBelowOne', label: 'Fewer than 1 person per household', help: 'Every household has at least one person.' },
+  partsPop: { id: 'partsPop', label: 'Population is not household population plus group quarters', help: 'The two parts must add up to the total.' },
+  hhOverDu: { id: 'hhOverDu', label: 'More households than housing units', help: 'Occupied units cannot exceed units.' },
 } satisfies Record<string, Rule>
 
 const num = (v: unknown): number => {
   const n = typeof v === 'bigint' ? Number(v) : typeof v === 'number' ? v : Number(v)
   return Number.isFinite(n) ? n : NaN
 }
-
-export function median(xs: number[]): number {
-  if (!xs.length) return NaN
-  const s = [...xs].sort((a, b) => a - b)
-  const m = s.length >> 1
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
-}
-
-/** Robust z-scores of log(x): (log x - median) / (1.4826 × MAD). Empty when the spread is zero. */
-export function robustScores(xs: { id: number; v: number }[]): Map<number, number> {
-  const pos = xs.filter((x) => x.v > 0 && Number.isFinite(x.v))
-  const logs = pos.map((x) => Math.log(x.v))
-  const med = median(logs)
-  const mad = median(logs.map((l) => Math.abs(l - med)))
-  const out = new Map<number, number>()
-  if (!(mad > 0)) return out
-  pos.forEach((x, i) => out.set(x.id, (logs[i] - med) / (1.4826 * mad)))
-  return out
-}
-
-const ACRES_PER_KM2 = 247.105
-const MIN_ZONES_FOR_SCREENS = 20
-
 const fmt = (x: number, d = 2) => x.toLocaleString('en-US', { maximumFractionDigits: d })
 
-export function runChecks(rows: Row[], opts: { config?: CheckConfig; roles?: Partial<Roles>; areaKm2?: Map<number, number> } = {}): CheckReport {
-  const cfg = opts.config ?? DEFAULT_CONFIG
+export function runChecks(rows: Row[], opts: { roles?: Partial<Roles> } = {}): CheckReport {
   const roles: Roles = { ...DEFAULT_ROLES, ...opts.roles }
-  const areaKm2 = opts.areaKm2 ?? new Map<number, number>()
   const have = (c: string) => rows.length > 0 && c in rows[0]
   const skipped: CheckReport['skipped'] = []
   const missing = new Set<string>()
@@ -138,24 +75,11 @@ export function runChecks(rows: Row[], opts: { config?: CheckConfig; roles?: Par
     hits.sort((a, b) => b.rank - a.rank)
     findings.push({ rule, ids: hits.map((h) => h.id), examples: hits.slice(0, 5).map(({ id, text }) => ({ id, text })) })
   }
-  const z = rows.map((r) => ({
-    id: num(r._zid),
-    pop: num(r[roles.pop]),
-    hhpop: num(r[roles.hhpop]),
-    gq: num(r[roles.gq]),
-    hh: num(r[roles.hh]),
-    du: num(r[roles.du]),
-  }))
+  const z = rows.map((r) => ({ id: num(r._zid), pop: num(r[roles.pop]), hhpop: num(r[roles.hhpop]), gq: num(r[roles.gq]), hh: num(r[roles.hh]), du: num(r[roles.du]) }))
   const ok = (...xs: number[]) => xs.every((x) => Number.isFinite(x))
 
-  // Consistency
-  {
-    const cols = (['pop', 'hhpop', 'gq', 'hh', 'du'] as const).filter((c) => have(roles[c]))
-    if (cols.length) {
-      add(RULES.noData, z.filter((r) => cols.every((c) => !(r[c] > 0))).map((r) => ({ id: r.id, text: 'all zero', rank: 0 })))
-      add(RULES.negative, z.flatMap((r) => cols.filter((c) => r[c] < -0.5).map((c) => ({ id: r.id, text: `${roles[c]} ${fmt(r[c], 1)}`, rank: -r[c] }))))
-    }
-  }
+  const cols = (['pop', 'hhpop', 'gq', 'hh', 'du'] as const).filter((c) => have(roles[c]))
+  if (cols.length) add(RULES.negative, z.flatMap((r) => cols.filter((c) => r[c] < -0.5).map((c) => ({ id: r.id, text: `${roles[c]} ${fmt(r[c], 1)}`, rank: -r[c] }))))
   if (need(RULES.hhNoPeople, ['hh', 'hhpop'])) {
     add(RULES.hhNoPeople, z.filter((r) => ok(r.hh, r.hhpop) && r.hh >= 0.5 && r.hhpop < 0.5).map((r) => ({ id: r.id, text: `${fmt(r.hh, 0)} households, ${fmt(r.hhpop, 0)} people`, rank: r.hh })))
     add(RULES.peopleNoHh, z.filter((r) => ok(r.hh, r.hhpop) && r.hhpop >= 0.5 && r.hh < 0.5).map((r) => ({ id: r.id, text: `${fmt(r.hhpop, 0)} people, ${fmt(r.hh, 0)} households`, rank: r.hhpop })))
@@ -167,72 +91,18 @@ export function runChecks(rows: Row[], opts: { config?: CheckConfig; roles?: Par
   if (need(RULES.hhOverDu, ['hh', 'du'])) {
     add(RULES.hhOverDu, z.filter((r) => ok(r.hh, r.du) && r.hh > r.du + Math.max(1, 0.02 * r.du)).map((r) => ({ id: r.id, text: `${fmt(r.hh, 0)} households, ${fmt(r.du, 0)} units`, rank: r.hh - r.du })))
   }
-
-  // Screens
-  if (need(RULES.pphMax, ['hh', 'hhpop'])) {
-    const big = z.filter((r) => ok(r.hh, r.hhpop) && r.hh >= cfg.minHh)
-    if (cfg.maxPph != null) {
-      add(RULES.pphMax, big.filter((r) => r.hhpop / r.hh > cfg.maxPph!).map((r) => ({ id: r.id, text: `${fmt(r.hhpop / r.hh)} persons per household`, rank: r.hhpop / r.hh })))
-    }
-    if (big.length >= MIN_ZONES_FOR_SCREENS) {
-      const sc = robustScores(big.map((r) => ({ id: r.id, v: r.hhpop / r.hh })))
-      const by = new Map(big.map((r) => [r.id, r]))
-      add(RULES.pphOutlier, [...sc].filter(([, s]) => Math.abs(s) > cfg.outlierK).map(([id, s]) => ({ id, text: `${fmt(by.get(id)!.hhpop / by.get(id)!.hh)} persons per household`, rank: Math.abs(s) })))
-    } else skipped.push({ rule: RULES.pphOutlier.label, why: `needs at least ${MIN_ZONES_FOR_SCREENS} zones with ${cfg.minHh}+ households (this run has ${big.length})` })
-  }
-  if (need(RULES.occOutlier, ['hh', 'du'])) {
-    const big = z.filter((r) => ok(r.hh, r.du) && r.du >= cfg.minHh && r.hh > 0)
-    if (big.length >= MIN_ZONES_FOR_SCREENS) {
-      const sc = robustScores(big.map((r) => ({ id: r.id, v: r.hh / r.du })))
-      const by = new Map(big.map((r) => [r.id, r]))
-      // Occupancy above 1 is already a consistency finding; screen the rest on the low side and the high side alike.
-      add(RULES.occOutlier, [...sc].filter(([id, s]) => Math.abs(s) > cfg.outlierK && by.get(id)!.hh <= by.get(id)!.du).map(([id, s]) => ({ id, text: `${fmt((100 * by.get(id)!.hh) / by.get(id)!.du, 0)}% of units occupied`, rank: Math.abs(s) })))
-    } else skipped.push({ rule: RULES.occOutlier.label, why: `needs at least ${MIN_ZONES_FOR_SCREENS} zones with ${cfg.minHh}+ housing units (this run has ${big.length})` })
-  }
-  {
-    const withArea = (col: keyof Roles, rule: Rule) => {
-      if (!need(rule, [col])) return
-      if (!areaKm2.size) return void skipped.push({ rule: rule.label, why: 'needs zone areas' })
-      const a = z.filter((r) => ok(r[col]) && r[col] > 0 && (areaKm2.get(r.id) ?? 0) > 0).map((r) => ({ id: r.id, v: r[col] / ((areaKm2.get(r.id) ?? 0) * ACRES_PER_KM2) }))
-      if (a.length < MIN_ZONES_FOR_SCREENS) return void skipped.push({ rule: rule.label, why: `needs at least ${MIN_ZONES_FOR_SCREENS} zones with values and areas (this run has ${a.length})` })
-      const sc = robustScores(a)
-      const val = new Map(a.map((x) => [x.id, x.v]))
-      // High side only: sparse zones are normal at the edge of a region.
-      add(rule, [...sc].filter(([, s]) => s > cfg.outlierK).map(([id, s]) => ({ id, text: `${fmt(val.get(id)!, 1)} per acre`, rank: s })))
-    }
-    withArea('pop', RULES.popDensityOutlier)
-    withArea('hh', RULES.hhDensityOutlier)
-  }
-  if (need(RULES.gqHeavy, ['pop', 'gq'])) {
-    add(RULES.gqHeavy, z.filter((r) => ok(r.pop, r.gq) && r.pop >= 50 && r.gq / r.pop > 0.5).map((r) => ({ id: r.id, text: `${fmt((100 * r.gq) / r.pop, 0)}% in group quarters`, rank: r.gq / r.pop })))
-  }
-
-  // Study-area rates, to set against local history and control totals.
-  const region: RegionStat[] = []
-  const sum = (c: keyof Roles) => z.reduce((s, r) => s + (Number.isFinite(r[c]) ? r[c] : 0), 0)
-  if (have(roles.hh) && have(roles.hhpop) && sum('hh') > 0) {
-    const pph = sum('hhpop') / sum('hh')
-    region.push({ label: 'Persons per household', value: fmt(pph), ok: null })
-  }
-  if (have(roles.hh) && have(roles.du) && sum('du') > 0) region.push({ label: 'Households per housing unit', value: fmt(sum('hh') / sum('du'), 3), ok: null })
-  if (have(roles.pop) && have(roles.gq) && sum('pop') > 0) region.push({ label: 'Group quarters share of population', value: `${fmt((100 * sum('gq')) / sum('pop'), 1)}%`, ok: null })
-
-  return { config: cfg, zones: rows.length, findings, skipped, missing: [...missing], region }
+  return { zones: rows.length, findings, skipped, missing: [...missing] }
 }
 
-/** Lines for methods.md. */
-export function checksMarkdown(rep: CheckReport): string[] {
-  const c = rep.config
-  const lines = [
-    '',
-    '## Reasonableness checks',
-    '',
-    `Limits: ${[c.maxPph != null ? `more than ${c.maxPph} persons per household` : 'no fixed limit on household size', `ratio screens skip zones with fewer than ${c.minHh} households or units`, `outliers are more than ${c.outlierK} robust standard deviations from the median of log(ratio)`].join('; ')}. These are starting points, not a standard.`,
-    '',
-  ]
-  if (!rep.findings.length) lines.push(`- No zone was flagged (${rep.zones.toLocaleString()} zones checked).`)
+/** Lines for methods.md: the automatic errors, then the user's own selections with their counts. */
+export function checksMarkdown(rep: CheckReport, mine: { name: string; sql: string; count: number }[] = []): string[] {
+  const lines = ['', '## Zone checks', '']
+  if (!rep.findings.length) lines.push(`- No impossible values found (${rep.zones.toLocaleString()} zones).`)
   for (const f of rep.findings) lines.push(`- ${f.rule.label}: ${f.ids.length.toLocaleString()} of ${rep.zones.toLocaleString()} zones.`)
-  for (const s of rep.skipped) lines.push(`- Not checked: ${s.rule} (${s.why}).`)
-  for (const r of rep.region) lines.push(`- Study area: ${r.label} ${r.value}.`)
+  if (rep.skipped.length) lines.push(`- ${rep.skipped.length} automatic ${rep.skipped.length === 1 ? 'check' : 'checks'} did not run: this run has no ${rep.missing.join(', ')}.`)
+  if (mine.length) {
+    lines.push('', 'Queries written by the user (the zones a query returns are the ones it selects):', '')
+    for (const m of mine) lines.push(`- ${m.name}: \`${m.sql.replace(/\s+/g, ' ').replaceAll('`', "'")}\` returns ${m.count.toLocaleString()} zones.`)
+  }
   return lines
 }

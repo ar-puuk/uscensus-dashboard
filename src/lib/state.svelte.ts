@@ -8,7 +8,8 @@ import { acsBgYears, cachedReleases, lastCensus, loadReleases, pepYearFor, targe
 import { shortNames } from './writers'
 import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
 import { recipeJson, type ExportContext } from './export'
-import { DEFAULT_CONFIG, type CheckConfig, type CheckReport } from './checks'
+import type { CheckReport } from './checks'
+import { loadSelections, saveSelections, type Saved } from './select'
 import { KeyError } from './fetcher'
 import type { RunOptions, VariableDef, Weight } from './types'
 
@@ -122,9 +123,11 @@ class AppState {
   repairedIds = $state.raw<number[]>([])
   /** Zones to outline on the map (from a "View" or "Show on map" action). */
   highlight = $state.raw<{ ids: number[]; label: string } | null>(null)
-  /** Reasonableness checks on the result: the chosen limits, and the last report (kept for the export). */
-  checkCfg = $state<CheckConfig>({ ...DEFAULT_CONFIG })
+  /** Automatic checks on the result (kept for the export), and the selections the user wrote on the Review step. */
   checkReport = $state.raw<CheckReport | null>(null)
+  selections = $state<Saved[]>(loadSelections())
+  /** How many zones each saved selection selected in the current result (for methods.md). */
+  selCounts = $state<Record<string, number>>({})
 
   // Year and key
   /** What the Census API has published (from its metadata), refreshed in the background on start. */
@@ -648,16 +651,26 @@ class AppState {
     }
   }
 
+  saveSelection(q: Saved) {
+    this.selections = [...this.selections.filter((x) => x.name !== q.name), q]
+    saveSelections(this.selections)
+  }
+
+  removeSelection(name: string) {
+    this.selections = this.selections.filter((x) => x.name !== name)
+    saveSelections(this.selections)
+  }
+
   exportContext(): ExportContext | null {
     if (!this.result || !this.zones) return null
-    return { defs: this.chosen, run: this.result, year: this.year, idField: this.idField, keepFields: this.outKeep, zoneFile: this.zones.fileName, parentField: this.parentField || undefined, checks: this.checkReport ?? undefined }
+    return { defs: this.chosen, run: this.result, year: this.year, idField: this.idField, keepFields: this.outKeep, zoneFile: this.zones.fileName, parentField: this.parentField || undefined, checks: this.checkReport ?? undefined, selections: this.selections.map((x) => ({ ...x, count: this.selCounts[x.name] ?? 0 })) }
   }
 
   // ------------------------------------------------------------ Recipes
 
   recipe(): string {
     const ctx = this.exportContext()
-    const prefs = { project: this.project.trim() || undefined, sourcesOff: this.sourcesOff, definitions: this.chosenRaw, selected: this.selected, weights: this.weights, options: this.options, naming: this.naming, parentField: this.parentField || undefined }
+    const prefs = { project: this.project.trim() || undefined, sourcesOff: this.sourcesOff, definitions: this.chosenRaw, selected: this.selected, weights: this.weights, options: this.options, naming: this.naming, parentField: this.parentField || undefined, selections: this.selections.length ? this.selections : undefined }
     if (ctx) return recipeJson(ctx, prefs)
     return JSON.stringify(
       {
@@ -688,6 +701,7 @@ class AppState {
       if (r.weights) this.weights = r.weights
       if (typeof r.project === 'string') this.project = r.project
       if (Array.isArray(r.sourcesOff)) this.sourcesOff = r.sourcesOff.map((x: string) => (x === 'dec2020' ? 'dec' : x))
+      if (Array.isArray(r.selections)) for (const x of r.selections) if (x && typeof x.name === 'string' && typeof x.sql === 'string') this.saveSelection({ name: x.name, sql: x.sql, builder: x.builder })
       if (r.options) this.options = { ...this.options, ...r.options }
       if (r.naming) this.naming = { ...this.naming, ...r.naming }
       if (Number.isFinite(r.year)) this.year = Math.min(Math.max(r.year, this.years[0]), this.latestYear)
