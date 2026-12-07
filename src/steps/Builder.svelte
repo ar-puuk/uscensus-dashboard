@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import Select from '../components/Select.svelte'
   import { app, fmtNum } from '../lib/state.svelte'
   import { previewDef, type PreviewResult } from '../lib/pipeline'
   import { acsFor, censusFor } from '../lib/releases'
@@ -582,19 +583,13 @@
       {#if dataset === 'acs5'}
         <div class="yrs">
           <span>Used for</span>
-          <select class="select sm" aria-label="ACS releases this version is used for" value={draft.from == null ? 'all' : 'range'}
-            onchange={(e) => (e.currentTarget.value === 'all' ? setYears() : setYears(app.plan.acs ?? app.latestYear, app.plan.acs ?? app.latestYear))}>
-            <option value="all" disabled={draft.from != null && used.has('acs-')}>every ACS release</option>
-            <option value="range">ACS releases from</option>
-          </select>
+          <Select size="sm" width="auto" ariaLabel="ACS releases this version is used for" value={draft.from == null ? 'all' : 'range'}
+            options={[{ value: 'all', label: 'every ACS release', disabled: draft.from != null && used.has('acs-') }, { value: 'range', label: 'ACS releases from' }]}
+            onchange={(v) => (v === 'all' ? setYears() : setYears(app.plan.acs ?? app.latestYear, app.plan.acs ?? app.latestYear))} />
           {#if draft.from != null}
-            <select class="select sm" aria-label="First release" value={draft.from} onchange={(e) => setYears(+e.currentTarget.value, Math.max(+e.currentTarget.value, draft.to ?? 0))}>
-              {#each ACS_YEARS as y}<option value={y}>{y}</option>{/each}
-            </select>
+            <Select size="sm" width="84px" ariaLabel="First release" value={draft.from} options={ACS_YEARS.map((y) => ({ value: y, label: String(y) }))} onchange={(v) => setYears(+v, Math.max(+v, draft.to ?? 0))} />
             <span>to</span>
-            <select class="select sm" aria-label="Last release" value={draft.to} onchange={(e) => setYears(Math.min(draft.from ?? +e.currentTarget.value, +e.currentTarget.value), +e.currentTarget.value)}>
-              {#each ACS_YEARS as y}<option value={y}>{y}</option>{/each}
-            </select>
+            <Select size="sm" width="84px" ariaLabel="Last release" value={draft.to} options={ACS_YEARS.map((y) => ({ value: y, label: String(y) }))} onchange={(v) => setYears(Math.min(draft.from ?? +v, +v), +v)} />
           {/if}
           <small>tables listed from ACS {acsYearOf(draft)}{draft.from == null ? ' (the year’s release)' : ''}</small>
         </div>
@@ -799,12 +794,12 @@
       {#if dataset === 'acs5'}
         <label class="fld">
           Split block groups to blocks by
-          <select class="select" bind:value={weight}>
-            <option value="households">Households · Decennial {app.census}</option>
-            <option value="population">Population · Decennial {app.census}</option>
-            <option value="housing">Housing units · Decennial {app.census}</option>
-            <option value="area">Land area</option>
-          </select>
+          <Select ariaLabel="Split block groups to blocks by" value={weight} onchange={(v) => (weight = v as Weight)} options={[
+            { value: 'households', label: `Households · Decennial ${app.census}` },
+            { value: 'population', label: `Population · Decennial ${app.census}` },
+            { value: 'housing', label: `Housing units · Decennial ${app.census}` },
+            { value: 'area', label: 'Land area' },
+          ]} />
           <small>Use population for person tables (age, poverty, race); households for household tables.</small>
         </label>
       {:else}
@@ -1013,10 +1008,6 @@
     gap: 8px;
     font-size: 13px;
     flex-wrap: wrap;
-  }
-  .yrs .select {
-    width: auto;
-    min-width: 0;
   }
   .yrs small {
     color: var(--muted2);

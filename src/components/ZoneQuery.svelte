@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import Select from './Select.svelte'
   import { app, fmtNum } from '../lib/state.svelte'
   import { COMPARISONS, compile, emptyCondition, parseSql, type Condition, type Join } from '../lib/conditions'
   import { untrack } from 'svelte'
@@ -57,6 +58,13 @@
     }
   }
 
+  const optOf = (names: string[]) => names.map((n) => ({ value: n, label: n }))
+  const fieldOpts = $derived([{ value: '', label: 'Choose field' }, ...optOf(usable.filter((f) => f.name !== '_zid').map((f) => f.name))])
+  const numOpts = $derived(optOf(usable.filter((f) => f.type === 'number' && f.name !== '_zid').map((f) => f.name)))
+  const modeOpts = $derived(MODES.map((m) => ({ value: m.id, label: m.label, disabled: m.id !== 'select' && !current?.length })))
+  const joinOpts = [{ value: 'AND', label: 'And' }, { value: 'OR', label: 'Or' }]
+  const cmpOpts = (field: string) => cmpsFor(field).map((k) => ({ value: k.id, label: k.label }))
+  const savedOpts = $derived([{ value: '', label: 'Saved queries' }, ...app.selections.map((q) => ({ value: q.name, label: q.name }))])
   const cmpsFor = (field: string) => COMPARISONS.filter((c) => c.for.includes(types.get(field) === 'text' ? 'text' : 'number'))
   function setField(i: number, name: string) {
     const c = conds[i]
@@ -111,8 +119,11 @@
   const clean = (e: unknown) => String((e as Error)?.message ?? e).replace(/^.*?Error: /s, '').split('\n')[0]
 
   /** Run the query. Verify only counts the zones; Apply also selects them, and the map fades every other zone. */
+  /** Clause problems are shown once a run was tried, not while the clause is still being filled in. */
+  let tried = $state(false)
   async function run(apply: boolean) {
     msg = null
+    tried = true
     busy = true
     try {
       const r = await runStatement(sql)
@@ -157,10 +168,8 @@
     <button type="button" role="tab" aria-selected={view === 'sql'} class:on={view === 'sql'} title="The same expression as SQL. zone_fields is the result plus ACRES (zone area)." onclick={() => (view = 'sql')}>SQL</button>
     </div>
     <div class="method">
-      <label for="zq-mode">Method</label>
-      <select id="zq-mode" class="select sm" bind:value={mode}>
-        {#each MODES as m}<option value={m.id} disabled={m.id !== 'select' && !current?.length}>{m.label}</option>{/each}
-      </select>
+      <span>Method</span>
+      <Select size="sm" ariaLabel="Method" width="176px" options={modeOpts} bind:value={mode} />
     </div>
   </div>
 
@@ -173,34 +182,22 @@
           {#if i === 0}
             <span class="lab">Where</span>
           {:else}
-            <select class="join" aria-label="Combine with the clause above" value={join} onchange={(e) => (join = e.currentTarget.value as Join)}>
-              <option value="AND">And</option>
-              <option value="OR">Or</option>
-            </select>
+            <span class="joinc"><Select variant="pill" size="sm" ariaLabel="Combine with the clause above" options={joinOpts} value={join} onchange={(v) => (join = v as Join)} /></span>
           {/if}
           <div class="crow">
             <div class="w-field fcell">
-              <select class="select sm" aria-label="Field" value={c.field} onchange={(e) => setField(i, e.currentTarget.value)}>
-                <option value="">Choose field</option>
-                {#each usable.filter((f) => f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-              </select>
+              <Select size="sm" ariaLabel="Field" options={fieldOpts} value={c.field} onchange={(v) => setField(i, String(v))} />
               {#if c.divideBy !== undefined}
                 <span class="sign">÷</span>
-                <select class="select sm" aria-label="Divided by" bind:value={c.divideBy}>
-                  {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-                </select>
+                <Select size="sm" ariaLabel="Divided by" options={numOpts} bind:value={c.divideBy} />
               {/if}
             </div>
-            <select class="select sm w-cmp" aria-label="Comparison" bind:value={c.cmp}>
-              {#each cmpsFor(c.field) as k}<option value={k.id}>{k.label}</option>{/each}
-            </select>
+            <Select size="sm" ariaLabel="Comparison" width="164px" options={cmpOpts(c.field)} bind:value={c.cmp} />
             <div class="w-val vcell">
               {#if c.cmp === 'isnull' || c.cmp === 'notnull'}
                 <span class="none"></span>
               {:else if c.rhsField !== undefined}
-                <select class="select sm" aria-label="Compare with field" bind:value={c.rhsField}>
-                  {#each usable.filter((f) => f.type === 'number' && f.name !== '_zid') as f}<option value={f.name}>{f.name}</option>{/each}
-                </select>
+                <Select size="sm" ariaLabel="Compare with field" options={numOpts} bind:value={c.rhsField} />
               {:else if c.cmp === 'between'}
                 <input class="input sm" aria-label="Value" bind:value={c.value} placeholder="From" />
                 <input class="input sm" aria-label="Upper value" bind:value={c.value2} placeholder="To" />
@@ -212,7 +209,7 @@
             <button type="button" class="tg" aria-pressed={c.rhsField !== undefined} aria-label="Compare with a field" title="Compare with another field instead of a value" disabled={!numeric || c.cmp === 'between' || c.cmp === 'isnull' || c.cmp === 'notnull'} onclick={() => (c.rhsField = c.rhsField === undefined ? (usable.find((f) => f.type === 'number' && f.name !== '_zid')?.name ?? '') : undefined)}><Icon name="swap" size={14} /></button>
             <button type="button" class="tg ghost" aria-label="Remove this clause" title="Remove this clause" disabled={conds.length === 1} onclick={() => (conds = conds.filter((_, k) => k !== i))}><Icon name="x" size={14} /></button>
           </div>
-          {#if prob && (c.field || conds.length > 1)}<span></span><span class="bad">{prob.text}</span>{/if}
+          {#if prob && c.field && (tried || c.value)}<span></span><span class="bad">{prob.text}</span>{/if}
         {/each}
         <span></span>
         <div class="addrow">
@@ -258,10 +255,7 @@
   <footer>
     <span class="msg" class:bad={msg?.kind === 'bad'} role={msg?.kind === 'bad' ? 'alert' : 'status'}>{msg?.text ?? ''}</span>
     {#if app.selections.length}
-      <select class="select sm saved" aria-label="Saved queries" bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }}>
-        <option value="">Saved queries</option>
-        {#each app.selections as q (q.name)}<option value={q.name}>{q.name}</option>{/each}
-      </select>
+      <Select size="sm" ariaLabel="Saved queries" width="170px" options={savedOpts} bind:value={savedPick} onchange={() => { const q = app.selections.find((x) => x.name === savedPick); if (q) load(q) }} />
       {#if savedPick}<button type="button" class="tg ghost" aria-label="Delete {savedPick}" title="Delete this saved query" onclick={() => { app.removeSelection(savedPick); savedPick = '' }}><Icon name="trash" size={14} /></button>{/if}
     {/if}
     {#if naming}
@@ -288,7 +282,6 @@
     flex-direction: column;
   }
   .zq :global(.btn.sm),
-  .zq :global(.select.sm),
   .zq :global(.input.sm) {
     height: var(--h);
   }
@@ -336,9 +329,6 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .method :global(select) {
-    width: 170px;
-  }
   .body {
     flex: 1;
     min-height: 0;
@@ -352,19 +342,8 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .join {
-    appearance: none;
+  .joinc {
     justify-self: start;
-    height: 24px;
-    border: 0;
-    border-radius: 6px;
-    background: var(--accent-soft, transparent);
-    color: var(--accent);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 0 10px;
-    cursor: pointer;
   }
   .crow {
     display: flex;
@@ -373,10 +352,6 @@
   }
   .w-field {
     width: 244px;
-    flex: none;
-  }
-  .w-cmp {
-    width: 164px;
     flex: none;
   }
   .w-val {
@@ -389,8 +364,8 @@
     align-items: center;
     gap: var(--gap);
   }
-  .fcell > :global(select),
-  .vcell > :global(select),
+  .fcell > :global(.sel),
+  .vcell > :global(.sel),
   .vcell > :global(input) {
     flex: 1;
     min-width: 0;
@@ -600,9 +575,6 @@
   }
   .msg.bad {
     color: var(--bad, #c0392b);
-  }
-  .saved {
-    width: 160px;
   }
   .nm {
     width: 150px;

@@ -1,6 +1,7 @@
 // Builder UI with a (fake) key: preview table, drag-and-drop manual groups, "Add column", then a run that
 // writes the added column; plus the memory breakdown.   THEME=light node e2e/builder.mjs  (dev server on :5199)
 import { chromium } from 'playwright'
+import { pick } from './pick.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fakeCensus } from './fake-census.mjs'
@@ -120,8 +121,8 @@ await pickTotal('H1')
 check((await page.locator('.ocard input').first().inputValue()) === 'UNITS_TOT', 'a later version takes the first version’s column name')
 await page.getByRole('button', { name: 'Add version' }).click()
 await page.locator('.vmenu').getByRole('button', { name: /ACS for some years/ }).click()
-await page.getByLabel('First release').selectOption('2010')
-await page.getByLabel('Last release').selectOption('2012')
+await pick(page, 'First release', '2010')
+await pick(page, 'Last release', '2012')
 await pickTotal('B25001')
 const strip = Object.fromEntries((await page.locator('.yc').evaluateAll((els) => els.map((e) => e.getAttribute('title')))).map((t) => [t.slice(0, 4), t]))
 console.log('  year strip', strip['2010'], '|', strip['2011'], '|', strip['2017'], '|', strip['2020'])

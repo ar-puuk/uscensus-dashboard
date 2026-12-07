@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte'
+  import Select from '../components/Select.svelte'
   import MapView from '../components/MapView.svelte'
   import MapControls from '../components/MapControls.svelte'
   import MapLayers, { type Layer } from '../components/MapLayers.svelte'
@@ -206,23 +207,14 @@
         <h3 class="eyebrow">Fields</h3>
         <label class="fld">
           Zone ID
-          <select class="select mono" value={app.idField} onchange={(e) => app.setIdField(e.currentTarget.value)}>
-            {#each z.fields as f}
-              <option value={f.name}>{f.name} · {typeLabel(f.type)}{f.unique ? ' · unique' : ''}</option>
-            {/each}
-          </select>
+          <Select mono ariaLabel="Zone ID" value={app.idField} onchange={(v) => app.setIdField(String(v))} options={z.fields.map((f) => ({ value: f.name, label: `${f.name} · ${typeLabel(f.type)}${f.unique ? ' · unique' : ''}` }))} />
         </label>
         {#if idInfo && !idInfo.unique}
           <div class="alert warn"><Icon name="alert" />{idInfo.name} has repeated values. Zones with the same ID would be hard to tell apart in the output.</div>
         {/if}
         <label class="fld">
           <span>Parent zone<small class="sub">(optional, for MAZ → TAZ roll-up)</small></span>
-          <select class="select mono" bind:value={app.parentField}>
-            <option value="">None</option>
-            {#each z.fields.filter((f) => f.name !== app.idField) as f}
-              <option value={f.name}>{f.name} · {typeLabel(f.type)}</option>
-            {/each}
-          </select>
+          <Select mono ariaLabel="Parent zone" value={app.parentField} onchange={(v) => (app.parentField = String(v))} options={[{ value: '', label: 'None' }, ...z.fields.filter((f) => f.name !== app.idField).map((f) => ({ value: f.name, label: `${f.name} · ${typeLabel(f.type)}` }))]} />
           {#if app.parentField}<small class="hint">Kept in the output, and the bundle adds a table summed by {app.parentField}.</small>{/if}
         </label>
         {#if otherFields.length}

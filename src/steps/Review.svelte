@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte'
+  import Select from '../components/Select.svelte'
   import MapView, { RAMP } from '../components/MapView.svelte'
   import MapControls from '../components/MapControls.svelte'
   import MapLayers, { type Layer } from '../components/MapLayers.svelte'
@@ -249,9 +250,7 @@
         <div class="tb">
           <label class="show">
             <span>Show</span>
-            <select class="select sm mono" bind:value={column}>
-              {#each valueCols as c}<option value={c}>{c} · {labelOf.get(c) ?? c}</option>{/each}
-            </select>
+            <Select size="sm" mono width="300px" ariaLabel="Column to show" value={column} onchange={(v) => (column = String(v))} options={valueCols.map((c) => ({ value: c, label: `${c} · ${labelOf.get(c) ?? c}` }))} />
           </label>
           <div class="seg" role="group" aria-label="Map values">
             <button type="button" aria-pressed={mode === 'count'} onclick={() => (mode = 'count')}>Count</button>
@@ -511,11 +510,6 @@
     background: var(--overlay);
     font-size: 12.5px;
     color: var(--muted);
-  }
-  .show .select {
-    max-width: 320px;
-    border-color: transparent;
-    background-color: var(--chip);
   }
   .tb .seg {
     background: var(--overlay);

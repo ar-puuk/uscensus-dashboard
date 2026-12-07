@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte'
+  import Select from '../components/Select.svelte'
   import { app, fmtNum } from '../lib/state.svelte'
   import { download, exportBundle, FORMATS, previewShortNames, type ExportFormat } from '../lib/export'
   import { sourceCrs } from '../lib/zones'
@@ -199,10 +200,7 @@
         <div class="grid">
           <label class="fld">
             Coordinate system
-            <select class="select" bind:value={crs} disabled={!anyCrs}>
-              <option value="source">Same as upload · {srcLabel}</option>
-              <option value="wgs84">WGS 84 · EPSG:4326</option>
-            </select>
+            <Select ariaLabel="Coordinate system" disabled={!anyCrs} value={crs} onchange={(v) => (crs = v as typeof crs)} options={[{ value: 'source', label: `Same as upload · ${srcLabel}` }, { value: 'wgs84', label: 'WGS 84 · EPSG:4326' }]} />
           </label>
           <label class="fld">
             File name
@@ -211,9 +209,7 @@
         </div>
         <div class="optline">
           <label>Decimal places
-            <select class="select sm" bind:value={decimals} title="ACS values are split to blocks, so they are fractional. Counts that are always whole stay integers.">
-              {#each [0, 1, 2, 3, 4] as d}<option value={d}>{d}</option>{/each}
-            </select>
+            <Select size="sm" width="72px" ariaLabel="Decimal places" title="ACS values are split to blocks, so they are fractional. Counts that are always whole stay integers." value={decimals} onchange={(v) => (decimals = Number(v))} options={[0, 1, 2, 3, 4].map((d) => ({ value: d, label: String(d) }))} />
           </label>
           <label><input class="check" type="checkbox" bind:checked={docs} />Include data dictionary, methods and recipe</label>
           {#if formats.some((f) => f === 'geojson' || f === 'kml')}<span class="fine">GeoJSON and KML are always WGS 84.</span>{/if}
@@ -397,9 +393,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .optline .select {
-    width: 70px;
   }
   .bhead {
     display: flex;

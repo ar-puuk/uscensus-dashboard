@@ -1,5 +1,6 @@
 // Click through the app with the sample zones (no key), screenshot each step, then export a bundle.
 import { chromium } from 'playwright'
+import { pick } from './pick.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 const shots = process.env.SHOTS ?? path.resolve(import.meta.dirname, 'out/shots')
@@ -56,9 +57,12 @@ await page.getByRole('button', { name: /Compute \d+ columns/ }).click()
 await page.getByRole('heading', { name: 'Control totals' }).waitFor({ timeout: 240000 })
 await page.getByRole('heading', { name: /^Impossible values/ }).waitFor({ timeout: 30000 })
 await page.getByRole('button', { name: 'Query', exact: true }).click()
-await page.getByLabel('Field', { exact: true }).selectOption('TOTPOP')
+await pick(page, 'Field', 'TOTPOP')
+await page.getByRole('combobox', { name: 'Comparison', exact: true }).click()
+await shot('6a-dropdown-open')
+await page.keyboard.press('Escape')
 await page.getByRole('button', { name: 'Divide by another field' }).click()
-await page.getByLabel('Divided by').selectOption('ACRES')
+await pick(page, 'Divided by', 'ACRES')
 await page.getByLabel('Value', { exact: true }).fill('1')
 await page.getByRole('button', { name: 'Apply', exact: true }).click()
 await page.getByText(/\d+ of 251 zones/).first().waitFor({ timeout: 30000 })

@@ -8,6 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
+- **One dropdown for the whole app.** Every selection list now uses the same component, so the closed control, the open
+  list, the focus ring and keyboard use (arrows, Home/End, type to jump, Esc) look and behave the same in every browser
+  and theme. The list opens upward when there is no room below.
 - **Automatic errors and select-by-attributes on the Review step.** Only values that cannot be true are flagged
   automatically (households without people or the reverse, fewer than one person per household, negative counts,
   parts that do not add up, households above units). Everything else is the user's to define in the **Query** editor:
