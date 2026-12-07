@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
+- **Build plan in `docs/PIPELINE.md`**: twelve steps (0 to 11) from deploying the site to forecasting, each with files,
+  data route, tests, a numeric done-when and what is still to verify.
 - **`docs/VISION.md`**: the target state for the app as a TAZ data desk for small MPOs, checked against ActivitySim,
   PopulationSim, the LODES8 and Smart Location Database documents and a state DOT guide, with live CORS tests of each
   source and a staged roadmap.

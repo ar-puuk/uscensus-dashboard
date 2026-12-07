@@ -148,7 +148,7 @@ The current engine splits any coarse estimate to blocks with a decennial-based w
 
 - **Areal** (have), **block population or housing** (have), **dasymetric** (NLCD or building footprints), **jobs** (LODES, for employment-related shares), **parcel dwelling units or floor area** (user layer).
 - A report of how much of each variable was split rather than read directly, per zone, so a planner sees which zones rest on weak allocation.
-- **Uncertainty.** Carry ACS margins of error through the block split and the zone sum (using the standard root-sum-of-squares for sums, noting that this ignores covariance). Show a coefficient of variation per zone and flag zones above a threshold. This is the honest answer for small zones, and it matters for equity screens.
+- **Uncertainty.** Margins of error already carry through the block split and the zone sum (root of summed squares, ignoring covariance; the `moe` option). What is missing is a coefficient of variation per zone with a flag above a threshold. This is the honest answer for small zones, and it matters for equity screens.
 
 ### 6.2 Reconciliation
 
@@ -219,15 +219,21 @@ Points worth settling early:
 
 ## 10. Staged roadmap
 
-Each stage is useful by itself.
+The step-by-step build order, with files, tests and numeric completion criteria, is in
+[PIPELINE.md](PIPELINE.md#build-plan). In short:
 
-1. **Employment and templates.** LODES through a CI relay; employment by sector; the template picker with a four-step and an ActivitySim land use template; area, density and area type fields; a data dictionary export.
-2. **Households done properly.** PUMS-based joint distributions (size × income × vehicles × workers); dwelling type; age and income quartile fields; the PopulationSim control and crosswalk export.
-3. **Trust.** Margin of error propagation, reconciliation, an anomaly and consistency report, the zone inspector, override layers and a methods document.
-4. **Built environment and special generators.** Smart Location Database, Overture places and streets, GTFS upload, access fields, special generator editor.
-5. **Forecasting.** County controls upload, trend option, growth allocation, one output folder per horizon year.
-6. **Synthesis.** In-browser population synthesiser, if stage 2's export shows MPOs want it.
-7. **Community.** Template and source plugins by pull request, an MPO gallery of shared templates, and documentation written for planners, with a short video per step.
+0. **Ship the site** (no deploy exists yet; the relay needs it).
+1. **Reviewer checks** from data the app already has.
+2. **Templates as data**: columns, sector grouping, zone-id rules, gaps shown as gaps.
+3. **Relay and sizing spike** for LODES.
+4. **Jobs by sector** through the existing block split.
+5. **PUMS joint household tables and the PopulationSim export**, accepted only when PopulationSim runs on it.
+6. **R and Python script export**, after the sources that feed it.
+7. **Overture spike** with a go or no-go.
+8. **Trust**: per-zone uncertainty flags and reconciliation (margins of error themselves are already built).
+9. **Forecasting.**
+10. **Built environment and special generators**, if step 7 passes.
+11. **Later**: browser synthesis, CTPP, local NCES files, archived datasets, community templates.
 
 ## 11. Risks and open questions
 

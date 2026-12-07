@@ -3,7 +3,8 @@
 This is the path from an uploaded zone layer to a column of numbers per zone. All of it runs in the browser: data is
 fetched from the Census API, TIGERweb and NCES, and every join and sum is SQL in DuckDB-WASM. The code is in
 `src/lib/pipeline.ts` unless another file is named. [`DECISIONS.md`](DECISIONS.md) explains why things are done this
-way; this page says what is done, in order.
+way; this page says what is done, in order. The last part, [Build plan](#build-plan), says what is built next and in
+what order.
 
 ```mermaid
 flowchart TD
@@ -161,29 +162,229 @@ skipped and why, and how much was split by a fallback weight.
 Shapefile, GeoPackage, GeoJSON, KML and Excel by the app's own writers (`src/lib/writers.ts`), because GDAL's writers
 damage files in this DuckDB-WASM build.
 
-## Not built yet
+## Build plan
 
-Parts of the pipeline under consideration. None of them runs today.
+What is built next, in order, written from the research behind [`VISION.md`](VISION.md) (read there for the reasons and
+for the full list of sources). Each step can ship on its own and none needs a later one. The order puts the work that
+needs no new data first, then each new source behind the step that proves it can be reached.
 
-### Export the run as an R or Python script
+**Facts this plan rests on** (checked 2026-12-06; the sources are listed in `VISION.md` section 12):
 
-Next to `recipe.json`, the Export step would offer the same run as a script for the user to pick from: an R script, a
-Python script, or both. Each script would rerun the whole pipeline outside the browser, from the zone file to the
-output file, so a run can be reviewed, scheduled, or changed by hand.
+- LEHD LODES, BLS QCEW files and the Census PUMS bulk files send no CORS header, so the browser cannot fetch them. A
+  GitHub Actions job can republish reduced copies from this site's own origin. GitHub Pages sends
+  `Access-Control-Allow-Origin: *` (checked on two other `github.io` sites).
+- This repository has no deploy workflow and no Pages site yet (`gh api .../pages` returns 404; the only branches are
+  `main` and `dev`). Step 0 fixes that, because the relay publishes through it.
+- Already built, so not repeated below: margins of error per variable (`moe` option, `pipeline.ts`), control-total and
+  "parts add up" checks, overlap detection, `data_dictionary.csv`, `methods.md` and `recipe.json` in the export,
+  block-weighted and area-weighted allocation, and per-source per-year variable versions. Dasymetric allocation is
+  shown in the app but not built.
+- Items marked **verify** were not confirmed and are tasks inside their step, not facts.
+
+```mermaid
+flowchart LR
+  S0[0 Ship the site] --> S3[3 Relay and sizing]
+  S1[1 Reviewer checks] --> S2[2 Templates]
+  S2 --> S4[4 LODES jobs]
+  S3 --> S4
+  S4 --> S5[5 PUMS and PopulationSim export]
+  S2 --> S5
+  S4 --> S6[6 R and Python script]
+  S5 --> S6
+  S6 --> S7[7 Overture spike]
+  S5 --> S8[8 Trust: uncertainty and reconciliation]
+  S4 --> S8
+  S8 --> S9[9 Forecasting]
+  S7 -.go.-> S10[10 Built environment and generators]
+  S9 --> S11[11 Later]
+  S10 --> S11
+```
+
+Every step lists: **Goal**, **Why** (the research fact behind it), **Touches** (real paths), **Route** (direct, CI relay or
+upload), **Tests** (in the existing pattern: unit tests in `src/lib/*.test.ts`, a fake-server case in
+`e2e/fake-census.mjs` and `e2e/engine.mjs`, and a `e2e/real-census.mjs` check against the live service), **Done when**
+(a number a test can check), **Needs**, and **Verify**. Every step also adds a line under Unreleased in
+[`CHANGELOG.md`](../CHANGELOG.md) and a note in `DECISIONS.md` for any choice that is not obvious.
+
+### Step 0. Ship the site
+
+- **Goal:** a GitHub Pages deploy from `dev` or `main`, so there is a real origin to publish data from and to test
+  against.
+- **Why:** the relay in step 3 and every later "data under this site" idea need Pages. Nothing is deployed today.
+- **Touches:** new `.github/workflows/pages.yml` (build with `npm run build`, upload `dist/`, deploy with the Pages
+  actions); `vite.config.ts` already uses a relative `base`. The build already gzips the DuckDB engine.
+- **Route:** none.
+- **Tests:** the workflow runs `npm run check`, `npm test` and `npm run build` before deploying; the existing e2e
+  suites stay local.
+- **Done when:** the site loads at its Pages URL, a run on the sample zones completes there, and the workflow fails on
+  a type error.
+- **Needs:** the repository owner enabling Pages with the "GitHub Actions" source.
+- **Verify:** the Pages per-file size limit (none is documented; git rejects pushed files over 100 MB, which may not
+  apply to artifacts uploaded by Actions), and whether `Range` requests get `206` answers on a large file (the header
+  `Accept-Ranges: bytes` is sent; a small file returned `200`).
+
+### Step 1. Reviewer checks from data the app already has
+
+- **Goal:** the checks a state reviewer runs, shown before the planner exports.
+- **Why:** the Georgia DOT guide lists them: persons per household above 7 (unless group housing explains it),
+  households with no population, zones with no data, population and household density per acre, and (once jobs
+  exist) student-to-service-job ratios of about 12. Reviewers will run these anyway.
+- **Touches:** a new `zoneChecks()` beside `findOverlaps()` in `src/lib/pipeline.ts`, a "Reasonableness" block in the
+  Quality checks panel of `src/steps/Review.svelte`, a "Checks" section in `methods.md` (`src/lib/export.ts`).
+  Thresholds are options with the guide's values as defaults, editable in the panel.
+- **Route:** none.
+- **Tests:** unit test of the rules on a small table; in `e2e/engine.mjs`, a fixture zone with 9 persons per household
+  and one with households but no people, both flagged; zones with correct data produce no flags.
+- **Done when:** flagged zone ids equal the seeded ones, and a run on the sample zones (`e2e/fixtures`) lists the same
+  flags on every run.
+- **Needs:** nothing.
+- **Verify:** the guide's floor-area-per-employee figures (250 / 300 / 700 square feet) wait for step 4; the document
+  is undated in the copy read and cites 2020 as the base year.
+
+### Step 2. Templates as data
+
+- **Goal:** the planner picks the output they need ("Four-step TAZ file", "ActivitySim land use", "Equity screen") and
+  gets its columns, names, grouping and zone-id rule.
+- **Why:** employment categories differ by state (Georgia uses four groups; ActivitySim's MTC example uses six
+  sector columns), and ActivitySim's example renames `TAZ` to `zone_id` and recodes it zero-based. A template must
+  carry these rules.
+- **Touches:** new `src/templates/*.json` and `src/lib/templates.ts` (schema, loader, validator); a template choice
+  on `src/steps/Start.svelte`; output renaming and recoding in the result step of `pipeline.ts`; `src/lib/export.ts`
+  writes the template's data dictionary. A template lists columns by catalogue variable or by expression, and marks
+  any column the app cannot produce from open data as a **gap** (exported empty, flagged, and listed in
+  `methods.md`).
+- **Route:** none.
+- **Tests:** schema validation in vitest; a test that every column a template names exists in the catalogue or is
+  declared a gap; export test for the zero-based zone id and for renamed columns.
+- **Done when:** the ActivitySim template exports a CSV whose header matches the columns that example's configuration
+  keeps (`TOTHH, TOTPOP, TOTACRE, RESACRE, CIACRE, TOTEMP, AGE0519, RETEMPN, FPSEMPN, HEREMPN, OTHEMPN, AGREMPN,
+  MWTEMPN, PRKCST, OPRKCST, area_type, HSENROLL, COLLFTE, COLLPTE, TOPOLOGY, TERMINAL`, plus district and county), with
+  the columns the app cannot fill marked as gaps.
+- **Needs:** step 1 (the checks read template columns).
+- **Verify:** the NAICS definition of each ActivitySim sector column (the files read do not show it; read the MTC
+  model documentation) and the Georgia grouping (it is in the guide's Table 2-2, and is the second template);
+  `area_type` thresholds (the example uses `urban_threshold: 4`, `cbd_threshold: 2`, `rural_threshold: 6` in its
+  settings, whose units were not confirmed); `RESACRE`, `CIACRE`, parking and `TOPOLOGY` have no open source
+  identified, so they stay gaps until one is.
+
+### Step 3. Relay and sizing spike
+
+- **Goal:** decide whether "LODES in the app" fits inside GitHub Pages, before building on it.
+- **Why:** LODES is the largest data gap (jobs by sector) and its server sends no CORS header. A state's WAC file for
+  one year is small (Rhode Island's 2022 file is 230 KB compressed), but 51 states by 23 years may not fit the 1 GB
+  site limit.
+- **Touches:** new `scripts/relay/` (download, reduce, write Parquet, write a manifest), a scheduled
+  `.github/workflows/relay.yml`, and `public/data/` served by Pages. Reduced columns: block id, `C000`, the 20
+  `CNS*` sectors, and the job type; nothing demographic. One file per state and year, plus a manifest with source URL,
+  retrieval date, checksum and the LODES technical document revision.
+- **Route:** CI relay, published on this site's origin.
+- **Tests:** a script that checks every published file against its manifest checksum; a vitest test of the reducer on
+  a small sample file.
+- **Done when:** a table lists, for five states of different sizes, the reduced file size per year, and the full
+  projection (states × years kept) is under 600 MB, leaving room for later datasets. If it is not, the plan changes
+  to keep the most recent years only plus the years a planner asks for, fetched through the relay on demand.
+- **Needs:** step 0.
+- **Verify:** whether the Actions runner can reach `lehd.ces.census.gov` reliably (the server is public over HTTPS;
+  rate limits were not tested); the file-size projection; `JT00` versus `JT01` as the default job type.
+
+### Step 4. Jobs by sector through the existing block split
+
+- **Goal:** a "Jobs" group in the catalogue: total jobs and each of the 20 sectors per zone, grouped by the template.
+- **Why:** employment drives trip attractions and is in every model the research looked at (Georgia's required table,
+  ActivitySim's sector columns).
+- **Touches:** new `lodes` dataset in `src/lib/catalog.ts` and `src/lib/types.ts`; a fetch in `src/lib/fetcher.ts` from
+  the relay files; allocation in `src/lib/pipeline.ts` (LODES is already at block level, so jobs are summed by zone
+  like block counts, not split); a version rule in `src/lib/versions.ts` for years 2002 to 2024.
+- **Route:** CI relay (step 3).
+- **Tests:** unit tests for the version rule; a fake relay file in `e2e/fake-census.mjs`; in `e2e/engine.mjs`, jobs
+  summed over all zones plus jobs outside zones equal the file's total; a `real-census.mjs` check on one small state.
+- **Done when:** for the test state, zone jobs + unallocated jobs = the state file's `C000` exactly, the 20 sectors sum
+  to `C000` in every zone, and a county of the sample zones matches the LODES county total.
+- **Needs:** steps 2 and 3.
+- **Verify:** two cases follow existing rules and must be tested: (1) LODES8 is enumerated by **2020 blocks**, so a run
+  whose census setting is 2010 must place jobs by 2020 block points (the app already places blocks of one census into
+  the block groups of another by internal point); (2) a target year later than the newest LODES year (2025 now) has
+  no version, so the variable is skipped with a note and flagged, as other variables are. Some states lack some years
+  (the file set then has no WAC for that state-year); that is the same "no version" flag. County totals from Census
+  CBP (direct from the API) are a cross-check, not a source; QCEW needs the relay and waits for a reason to add it.
+
+### Step 5. PUMS and the PopulationSim export
+
+Three parts, each shippable alone.
+
+**5a. Joint household tables from PUMS.**
+
+- **Goal:** households by size × income × vehicles × workers per zone, not only each one alone.
+- **Why:** trip production is cross-classified; ACS tables give the margins only, and PUMS gives the joint shape. The
+  PUMS 2024 dictionary has the needed fields: `NP`, `HINCP` (with `ADJINC`), `VEH`, `WIF`, `TEN`, `BLD`, `PUMA` (2020
+  definition).
+- **Touches:** new `src/lib/pums.ts` (Census microdata API fetch by PUMA); a PUMA layer joined to blocks like other
+  geographies (TIGERweb); a fitting routine in SQL (iterative proportional fitting from the PUMA's joint table to the
+  zone's marginals); a catalogue group "Household cross-classes".
+- **Route:** direct, through the Census microdata API with the user's key.
+- **Tests:** unit test of the fitting (margins reproduced to 0.001%); fake PUMS rows in the fake server; a real check on
+  one PUMA.
+- **Done when:** the fitted table's margins equal the zone's ACS margins, and each cell is non-negative.
+- **Needs:** step 2 (the template says which classes the model wants).
+- **Verify:** the PUMS API's current vintages (the 2024 dictionary exists; whether 2025 PUMS does was unclear), whether a
+  key and rate limit allow the pull for a whole region from a browser, and the TIGERweb PUMA layer's availability
+  (not checked). Bulk PUMS files on `www2.census.gov` send no CORS header, so the API is the only direct route.
+
+**5b. PopulationSim inputs.**
+
+- **Goal:** an export folder PopulationSim reads as is.
+- **Why:** PopulationSim needs a controls file, one control-totals file per geography, a crosswalk, and seed
+  households and persons; the app already holds most control values (3.3 of `VISION.md`).
+- **Touches:** new `src/lib/popsim.ts`; a "PopulationSim" format in `src/steps/Export.svelte` and
+  `src/lib/export.ts`: `controls.csv` (`target, geography, seed_table, importance, control_field, expression`),
+  control files with unique column names, a crosswalk whose column names match the settings, a `settings.yaml`, and
+  the seed from 5a.
+- **Route:** the seed from the microdata API; everything else is local.
+- **Tests:** a vitest test of the file shapes; a golden-file comparison against the `example_calm` layout.
+- **Done when:** PopulationSim 0.10.0, installed with `uv tool install populationsim` and run on the exported folder
+  for the sample zones, completes and its summary tables match the controls to its own tolerance. This run also decides
+  whether the settings stub uses `models:` or `run_list: steps:`, because the examples differ.
+- **Needs:** 5a, step 4 (workers and jobs controls).
+- **Verify:** the tolerance (a Bay Area guide gives 5% relative and ±20 absolute; the official docs were not found to
+  state one); integerizer behaviour on Windows (the docs say CVXPY is unavailable there, so the default solver runs);
+  group quarters need their own seed and run.
+
+**5c. A synthetic population in the browser.** Not scheduled. Decide after 5b shows whether MPOs want the export or the
+population itself (see step 11).
+
+### Step 6. Export the run as an R or Python script
+
+- **Goal:** the same run as a script, next to `recipe.json`.
+- **Why:** reproducibility, review and scheduling; the user asked for it.
+- **Order:** scheduled after steps 4 and 5 on purpose. From step 4 on, every new source writes its SQL as a function
+  that returns the SQL text (`src/lib/sql/*.ts`), not as strings inside `pipeline.ts`, so the generator reuses it
+  without a second copy. Step 6 also moves the existing steps' SQL into the same functions.
+- **Touches:** new `src/lib/script.ts` (generator), `src/lib/sql/`, the grayed-out options on `src/steps/Export.svelte`,
+  and a section in `methods.md`.
+- **Route:** none (the script calls the same public services). The Export step shows both options grayed out as
+  "Planned" until this step ships.
+- **Tests:** run the generated Python (`uv run`) and R scripts on the fixtures against the fake server, and compare
+  their output with the app's.
+- **Done when:** both scripts reproduce the app's result on the sample zones exactly (integers) or to 1e-9.
+- **Needs:** steps 4 and 5.
+- **Verify:** the Posit Package Manager snapshot date is set the day the export is implemented and shown to work.
+
+The decisions made for this step:
 
 - **Generated from the recipe.** The script is written from the same settings as `recipe.json`: target year, census,
   census-year source, allocation, options, and each variable's versions with their tables, lines and weights. The
   recipe stays the source of truth; the script is one way to replay it.
 - **The same SQL.** DuckDB, with its spatial extension, runs in both R (`duckdb`) and Python (`duckdb`). Steps 3 to 8
-  above are SQL in the app, so the scripts can run that SQL nearly as written. This keeps the scripts' numbers equal
-  to the app's, and makes it possible to test that they are.
+  of "How a run works" are SQL in the app, so the scripts can run that SQL nearly as written. This keeps the scripts'
+  numbers equal to the app's, and makes it possible to test that they are.
 - **Direct requests only.** The scripts would call the Census API, TIGERweb and NCES directly, as the app does (`httr2`
   in R, `requests` in Python), and not through a third-party data service. The Census key would be read from an
-  environment variable (`CENSUS_API_KEY`), never written into the script.
-- **Readable.** One section per step on this page, with the run's own values filled in and comments that say what
-  each step does, rather than a call into a package.
+  environment variable (`CENSUS_API_KEY`), never written into the script. Data republished by this site's relay is
+  fetched from the site.
+- **Readable.** One section per step of "How a run works", with the run's own values filled in and comments that say
+  what each step does, rather than a call into a package.
 
-Decided:
+And, settled with the user:
 
 - **The SQL sits inside the script**, one block per step, not in separate `.sql` files: a single file to share.
 - **Zones are read with `sf` in R and `geopandas` in Python**, then handed to DuckDB for the joins and sums.
@@ -207,12 +408,75 @@ Decided:
   }
   ```
 
-The Export step shows both as grayed-out "Planned" options.
+### Step 7. Overture Maps: a spike with a go or no-go
 
-### Other sources and methods
+- **Goal:** find out whether places, buildings and street segments can be queried in the browser.
+- **Why:** they are the open source for special generators, dasymetric weights and street density. The test on
+  2026-12-06 showed the bucket sends the right CORS headers and answers `Range` requests, yet DuckDB-WASM 1.33.1-dev128
+  fails on its files with `stoi: no conversion`. A local server with the same headers works, so the cause is
+  unknown. Overture files are large (315 MB to about 0.8 GB each), so there is no cheap fallback.
+- **Touches:** a throwaway page under `e2e/out/` first; code in `src/lib/` only on a go.
+- **Route:** remote Parquet, or (fallback) a county-extract relay.
+- **Tests:** the spike's own script, kept in `e2e/` if it passes.
+- **Done when (go):** one named approach returns the count of places inside a county bounding box in under 60 seconds
+  and under 100 MB transferred. Approaches in order: a JavaScript Parquet reader that makes its own range requests
+  and loads matching rows into DuckDB; a newer DuckDB-WASM build; county extracts cut by the relay. **No-go:** none
+  passes, and the app leaves Overture out and says so in `VISION.md`.
+- **Needs:** step 3 (for the extract fallback).
+- **Verify:** Overture's licence by theme; that a release name pinned in the app stays available (releases appear
+  monthly; old ones may be removed).
 
-- **LODES** (jobs by block): LEHD's file server does not allow browser downloads, so it needs a relay.
+### Step 8. Trust: uncertainty and reconciliation
+
+- **Goal:** show how reliable each zone's numbers are, and let the planner pick a master control.
+- **Why:** margins of error are already computed per variable (`moe` option). What is missing is what a reviewer asks:
+  which zones are too uncertain to use, and how sources that disagree get reconciled.
+- **Touches:** a coefficient-of-variation column and flag per zone in `pipeline.ts` and `Review.svelte`; a
+  reconciliation step (scale lower-priority controls to the master, report the factor) in `pipeline.ts`; text in
+  `methods.md`.
+- **Route:** none.
+- **Tests:** a vitest test of the scaling; an engine test that after reconciliation the totals equal the master.
+- **Done when:** with ACS households as the master, zone households sum to it exactly and the report shows each
+  factor; a zone above the chosen CV threshold is flagged.
+- **Needs:** steps 4 and 5.
+- **Verify:** the order of reconciliation (population, households, household population, workers, jobs) with a
+  planner; the ACS covariance caveat stays stated in `methods.md`.
+
+### Step 9. Forecasting
+
+- **Goal:** horizon-year files from base-year files and county controls.
+- **Why:** the Georgia guide's future-year method is base-year distribution plus region-wide growth controls and
+  local plans; every model needs forecast years.
+- **Touches:** a CSV upload of county controls on `src/steps/Sources.svelte`; a growth allocation step in `pipeline.ts`
+  (proportional to current share, optionally capped by acres or by a user weight layer); one output folder per year.
+- **Route:** upload.
+- **Tests:** an engine test where growth is allocated and county totals equal the controls.
+- **Done when:** each horizon year's county sums equal the uploaded controls, no zone goes negative, and capped zones
+  stay at or below their cap.
+- **Needs:** step 8.
+- **Verify:** whether to include a simple trend option at all (it would be a labelled trend, not a forecast), and
+  whether forecasting belongs here or in the MPO's land use tool (an open question in `VISION.md`).
+
+### Step 10. Built environment and special generators (only after step 7 passes)
+
+- **Goal:** area type, street and intersection density, transit access, and a list of special generators.
+- **Why:** ActivitySim's land use needs `area_type` and access fields; four-step models need special generators.
+- **Touches:** derived columns in `pipeline.ts`; a GTFS upload (zip read in the browser) for stops and headways; a
+  special generator table the planner edits; dasymetric weights from building footprints or NLCD.
+- **Route:** Overture (if step 7 is a go), GTFS by upload, NLCD by whatever hosting is confirmed.
+- **Tests:** a unit test for area type; a fixture GTFS feed; an engine test for dasymetric weights summing to one per
+  block group.
+- **Done when:** stops-per-zone from a fixture feed equal a hand count, and dasymetric allocation reproduces the
+  block-group totals.
+- **Needs:** step 7 for the Overture parts; GTFS and area type can go earlier.
+- **Verify:** NLCD hosting (the S3 path tried returned 403); HIFLD's status; Smart Location Database v3.0 only as a
+  labelled legacy source (its jobs are 2017 and its housing 2018).
+
+### Step 11. Later
+
+- **Synthetic population in the browser** (5c), if step 5b shows demand.
 - **CTPP**: needs a separate AASHTO key; to be designed on its own.
-- **County Business Patterns**, and frozen copies of the archived **CEJST**, **EJScreen** and **USDOT ETC** data.
-- **NCES files** for school years the NCES map server does not cover, processed locally (file size is the concern).
-- **Dasymetric allocation**: block weights refined with NLCD developed land, for zones that split large rural blocks.
+- **NCES files** for school years the NCES map server does not cover, and IPEDS enrollment, processed locally (file
+  size is the concern; the user said to consider these later).
+- **Frozen copies** of the archived CEJST, EJScreen and USDOT ETC data, and QCEW.
+- **Community:** templates and sources by pull request, a gallery, and planner-facing guides.
