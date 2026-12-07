@@ -5,6 +5,7 @@
   import MapLayers, { type Layer } from '../components/MapLayers.svelte'
   import { app, compactNum, fmtNum } from '../lib/state.svelte'
   import { query, type Row } from '../lib/db'
+  import { PROFILES, configFor, runChecks } from '../lib/checks'
 
   // Map layers (block points are also how "Show on map" shows blocks outside the zones).
   let layer = $state<Layer>('zones')
@@ -92,6 +93,15 @@
       if (!sortCol) sortCol = column
     })
   })
+
+  // Reasonableness checks run on the loaded rows, so changing a limit updates them at once.
+  const checks = $derived(app.result && rows.length ? runChecks(rows, { config: app.checkCfg, areaKm2: app.zoneArea }) : null)
+  $effect(() => {
+    app.checkReport = checks
+  })
+  let openRule = $state('')
+  const zoneName = (id: number) => String(rows.find((x) => Number(x._zid) === id)?.[app.idField] ?? id)
+  const SEV = { error: 'alert', warn: 'alert', info: 'info' } as const
 
   /** Share mode: the column's _SH column when the run wrote one, else its share of its variable's columns. */
   const shareOf = $derived.by(() => {
@@ -385,6 +395,54 @@
             {#each r.parts as p}
               <div class="ck"><span class={p.zonesOk === p.zones ? 'ok' : 'warn'}><Icon name={p.zonesOk === p.zones ? 'check' : 'alert'} size={15} /></span><span class="f">{p.label}</span><span class="mono v">{p.zonesOk} / {p.zones}</span></div>
             {/each}
+          </section>
+        {/if}
+        {#if checks}
+          <section>
+            <h3 class="eyebrow">Reasonableness · {checks.findings.filter((f) => f.rule.severity !== 'info').length} to look at</h3>
+            <label class="fine" for="chk-profile">Limits from</label>
+            <select id="chk-profile" class="select sm" value={app.checkCfg.profile} onchange={(e) => (app.checkCfg = e.currentTarget.value === 'custom' ? { ...app.checkCfg, profile: 'custom' } : configFor(e.currentTarget.value))}>
+              {#each PROFILES as p}<option value={p.id}>{p.name}</option>{/each}
+              {#if app.checkCfg.profile === 'custom'}<option value="custom">Custom</option>{/if}
+            </select>
+            <p class="fine">{PROFILES.find((p) => p.id === app.checkCfg.profile)?.source ?? 'Your own limits.'}</p>
+            <div class="lim">
+              <label>Persons per household above
+                <input class="input sm mono" type="number" min="1" step="0.5" placeholder="none" value={app.checkCfg.maxPph ?? ''} oninput={(e) => (app.checkCfg = { ...app.checkCfg, profile: 'custom', maxPph: e.currentTarget.value === '' ? null : +e.currentTarget.value })} />
+              </label>
+              <label>Outlier score above
+                <input class="input sm mono" type="number" min="2" step="0.5" value={app.checkCfg.outlierK} oninput={(e) => (app.checkCfg = { ...app.checkCfg, profile: 'custom', outlierK: Math.max(1, +e.currentTarget.value || 3.5) })} />
+              </label>
+            </div>
+            {#each checks.findings as f (f.rule.id)}
+              <div class="ck">
+                <span class={f.rule.severity === 'info' ? 'dim' : 'warn'}><Icon name={SEV[f.rule.severity]} size={15} /></span>
+                <span class="f">
+                  <button class="linkbtn" type="button" aria-expanded={openRule === f.rule.id} onclick={() => (openRule = openRule === f.rule.id ? '' : f.rule.id)}>{f.rule.label}</button>
+                  <span class="mono v">{f.ids.length}</span>
+                  <button class="linkbtn" type="button" onclick={() => { app.highlight = { ids: f.ids, label: `${f.ids.length} zones: ${f.rule.label.toLowerCase()}` }; mapRef?.fitIds(f.ids) }}>Show on map</button>
+                  {#if openRule === f.rule.id}
+                    <span class="fine">{f.rule.help}</span>
+                    {#each f.examples as ex}<span class="fine mono">Zone {zoneName(ex.id)}: {ex.text}</span>{/each}
+                  {/if}
+                </span>
+              </div>
+            {:else}
+              <div class="ck"><span class="ok"><Icon name="check" size={15} /></span><span class="f">No zone stands out ({fmtNum(checks.zones)} checked)</span></div>
+            {/each}
+            {#if checks.skipped.length}
+              <p class="fine" title={checks.skipped.map((s) => `${s.rule}: ${s.why}`).join('; ')}>
+                {checks.skipped.length} {checks.skipped.length === 1 ? 'check' : 'checks'} not run{checks.missing.length ? `: this run has no ${checks.missing.join(', ')}. Add the Population & housing variables to run them.` : '.'}
+              </p>
+            {/if}
+            {#if checks.region.length}
+              <dl class="src">
+                {#each checks.region as g}
+                  <dt>{g.label}</dt><dd class="mono" class:warn={g.ok === false}>{g.value}{g.ok === false ? ` · ${g.note}` : ''}</dd>
+                {/each}
+              </dl>
+              <p class="fine">Study-area rates: compare them with your last model's and with the ACS for your region.</p>
+            {/if}
           </section>
         {/if}
         <section>
@@ -955,6 +1013,24 @@
     font-size: 12.5px;
   }
   .src dd {
+    color: var(--muted);
+  }
+  .lim {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 8px;
+    font-size: 12.5px;
+  }
+  .lim label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .lim input {
+    width: 80px;
+  }
+  .dim {
     color: var(--muted);
   }
   .linkbtn {

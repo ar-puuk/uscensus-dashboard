@@ -8,6 +8,7 @@ import { acsBgYears, cachedReleases, lastCensus, loadReleases, pepYearFor, targe
 import { shortNames } from './writers'
 import { importZones, zonesGeoJson, type ZoneSummary } from './zones'
 import { recipeJson, type ExportContext } from './export'
+import { DEFAULT_CONFIG, type CheckConfig, type CheckReport } from './checks'
 import { KeyError } from './fetcher'
 import type { RunOptions, VariableDef, Weight } from './types'
 
@@ -121,6 +122,9 @@ class AppState {
   repairedIds = $state.raw<number[]>([])
   /** Zones to outline on the map (from a "View" or "Show on map" action). */
   highlight = $state.raw<{ ids: number[]; label: string } | null>(null)
+  /** Reasonableness checks on the result: the chosen limits, and the last report (kept for the export). */
+  checkCfg = $state<CheckConfig>({ ...DEFAULT_CONFIG })
+  checkReport = $state.raw<CheckReport | null>(null)
 
   // Year and key
   /** What the Census API has published (from its metadata), refreshed in the background on start. */
@@ -646,7 +650,7 @@ class AppState {
 
   exportContext(): ExportContext | null {
     if (!this.result || !this.zones) return null
-    return { defs: this.chosen, run: this.result, year: this.year, idField: this.idField, keepFields: this.outKeep, zoneFile: this.zones.fileName, parentField: this.parentField || undefined }
+    return { defs: this.chosen, run: this.result, year: this.year, idField: this.idField, keepFields: this.outKeep, zoneFile: this.zones.fileName, parentField: this.parentField || undefined, checks: this.checkReport ?? undefined }
   }
 
   // ------------------------------------------------------------ Recipes

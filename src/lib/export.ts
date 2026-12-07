@@ -1,3 +1,4 @@
+import { checksMarkdown, type CheckReport } from './checks'
 import { zipSync, strToU8 } from 'fflate'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url'
 import { dropFile, exec, getFile, ident, lit, query } from './db'
@@ -56,6 +57,8 @@ export interface ExportContext {
   zoneFile: string
   /** MAZ → TAZ: also write totals by this field. */
   parentField?: string
+  /** Reasonableness checks shown on the Review step, written into methods.md. */
+  checks?: CheckReport
 }
 
 export interface ExportOptions {
@@ -231,6 +234,7 @@ function methodsMd(ctx: ExportContext, fields: ExportedField[], crsLabel: string
     ...r.columns.map((c) => `- ${c.name}: ${Math.round(c.zones).toLocaleString()} in zones of ${Math.round(c.region).toLocaleString()} in the counties read (${pct(c.zones, c.region)}).${c.unallocated ? ` ${Math.round(c.unallocated).toLocaleString()} could not be split (block groups with zero weight).` : ''}`),
     ...r.parts.map((p) => `- ${p.label}: parts add up to the table total in ${p.zonesOk} of ${p.zones} zones.`),
     ...r.notes.map((n) => `- ${n}`),
+    ...(ctx.checks ? checksMarkdown(ctx.checks) : []),
     '',
     '## Fields',
     '',

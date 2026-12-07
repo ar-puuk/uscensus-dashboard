@@ -223,23 +223,42 @@ labelled "Preview", noindexed and not announced; "beta" is the first time an out
 - A version is tagged (`v0.2.0-beta.1`), the changelog has a dated section for it, and the "Preview" banner becomes a
   "Beta" banner that still points to the limitations page.
 
-### Step 1. Reviewer checks from data the app already has
+### Step 1. Reviewer checks from data the app already has (built)
 
-- **Goal:** the checks a state reviewer runs, shown before the planner exports.
-- **Why:** the Georgia DOT guide lists them: persons per household above 7 (unless group housing explains it),
-  households with no population, zones with no data, population and household density per acre, and (once jobs
-  exist) student-to-service-job ratios of about 12. Reviewers will run these anyway.
-- **Touches:** a new `zoneChecks()` beside `findOverlaps()` in `src/lib/pipeline.ts`, a "Reasonableness" block in the
-  Quality checks panel of `src/steps/Review.svelte`, a "Checks" section in `methods.md` (`src/lib/export.ts`).
-  Thresholds are options with the guide's values as defaults, editable in the panel.
-- **Route:** none.
-- **Tests:** unit test of the rules on a small table; in `e2e/engine.mjs`, a fixture zone with 9 persons per household
-  and one with households but no people, both flagged; zones with correct data produce no flags.
-- **Done when:** flagged zone ids equal the seeded ones, and a run on the sample zones (`e2e/fixtures`) lists the same
-  flags on every run.
-- **Needs:** nothing.
-- **Verify:** the guide's floor-area-per-employee figures (250 / 300 / 700 square feet) wait for step 4; the document
-  is undated in the copy read and cites 2020 as the base year.
+- **Goal:** the checks a model reviewer runs, shown on the Review step before the planner exports, for any state.
+- **Why (read 2026-12-06):** most states publish **no numeric limits**. The FHWA validation manual says so for input
+  data; Florida's TDM manual (ch. 3, 2025), the North Carolina small-area manual and Tennessee's guidelines describe
+  the same checks without numbers: sum zones to control totals, map ratios (persons per household, jobs per person,
+  autos per household) and densities, sort zones to find outliers "using robust statistical methods", and look for
+  zones with households but no people. Only two documents give numbers: Georgia (more than 7 persons per household
+  needs an explanation) and Virginia (study-area population per household above 1.75). A Georgia-only rule set would
+  be wrong elsewhere, so the checks come in three kinds and a profile only adds a state's published limit.
+- **Built:**
+  - `src/lib/checks.ts`: pure functions over the result rows. **Consistency** rules hold in every state: no data,
+    negative counts, households without people or the reverse, population = household population + group quarters
+    (Virginia's checklist), households above housing units, fewer than one person per household. **Screens** compare
+    zones with each other by robust z-score of log(ratio) (median and MAD, default threshold 3.5, ratio screens skip
+    zones under 10 households or units): household size, occupancy, and people and households per acre (high side
+    only), plus an information-only flag for zones that are mostly group quarters. **Study-area rates** (persons per
+    household, households per unit, group quarters share) for comparison with local history, as FHWA suggests.
+  - **Profiles:** General (no fixed limits), Georgia DOT (7 persons per household), Virginia (study area above 1.75).
+    The limits are editable on the Review step (the profile becomes "Custom"). Other states use General until one
+    publishes a number.
+  - The Review sidebar lists each rule with its count, a one-line reason, the worst examples and "Show on map". Rules a
+    run cannot evaluate (for example no household columns) are counted as not run, never reported as passed.
+  - `methods.md` gets a "Reasonableness checks" section with the profile, the limits and the counts.
+- **Tests:** `src/lib/checks.test.ts` (11 cases: seeded violations per rule, profile limits, robust screens, skipped
+  rules, the methods text); `e2e/ui-smoke.mjs` opens the panel and switches profile. On the real Salt Lake County
+  fixture (251 TAZs, real Census data) the 2020 run raises no consistency findings and flags 13 low-occupancy zones and
+  2 group-quarters zones; the 2024 run adds one zone with no data. Run `node --env-file=.env e2e/real-census.mjs`
+  for the other real-data checks.
+- **Still to do:** the guide-specific rules that need jobs or enrollment (Georgia's floor area per employee of 250 /
+  300 / 700 square feet and about 12 students per service employee) wait for step 4. Forecast-year comparisons wait for
+  step 9. Virginia's population per auto above 0.75 needs a vehicles count the catalogue does not produce yet (it has
+  households by vehicles).
+- **Verify:** the 3.5 threshold and the 10-household minimum are this app's choices, not any state's; check them with an
+  MPO planner on real zones. Virginia's checklist wording ("population/household ratio > 1.75") was read as a study-area
+  minimum; confirm with VDOT's current manual. Florida's own ZDATA field rules were not found.
 
 ### Step 2. Templates as data
 
