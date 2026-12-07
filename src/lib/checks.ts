@@ -1,15 +1,11 @@
 /**
- * Reasonableness checks on the zone table, the ones a model reviewer runs on socioeconomic inputs.
+ * Reasonableness checks on the zone table: starting points a reviewer can accept, change or replace.
  *
- * What the sources say (read 2026-12-06): the FHWA validation manual gives no numeric criteria for input data, and
- * Florida (FDOT), North Carolina and Tennessee describe checks without limits: compare sums with control totals,
- * map ratios and densities, find outliers "using robust statistical methods", and look for zones with households but
- * no people. Only two documents give numbers: Georgia DOT (more than 7 persons per household needs a reason) and
- * Virginia (regional population per household above 1.75). So the rules here come in three kinds:
+ * Nothing here is a standard. The rules come in three kinds:
  *
- *  - consistency: impossible combinations, the same in every state;
- *  - screen: zones that stand out from the others (robust statistics), plus a state limit where one is published;
- *  - region: study-area rates to compare with local history.
+ *  - consistency: combinations that cannot be true in any region (households with no people, parts that do not add up);
+ *  - screen: zones that stand out from the others, by robust statistics, with no fixed limit unless the user sets one;
+ *  - region: study-area rates to compare with local history and with the user's own expectations.
  *
  * Pure functions over plain rows, so they are tested without a browser.
  */
@@ -27,52 +23,15 @@ export interface Roles {
 export const DEFAULT_ROLES: Roles = { pop: 'TOTPOP', hhpop: 'HHPOP', gq: 'GQPOP', hh: 'HH', du: 'DU' }
 
 export interface CheckConfig {
-  profile: string
-  /** Persons per household above which a zone is flagged (Georgia: 7). Null = no fixed limit. */
+  /** Persons per household above which a zone is flagged. Null = no fixed limit (the default). */
   maxPph: number | null
-  /** Study-area persons per household below which the whole run is flagged (Virginia: 1.75). */
-  minRegionalPph: number | null
   /** Zones with fewer households (or units) than this are left out of ratio screens: small counts make noisy ratios. */
   minHh: number
   /** Robust z-score above which a zone is flagged as an outlier. */
   outlierK: number
 }
 
-export interface Profile {
-  id: string
-  name: string
-  /** One line: where the numbers come from. */
-  source: string
-  config: Omit<CheckConfig, 'profile'>
-}
-
-export const PROFILES: Profile[] = [
-  {
-    id: 'general',
-    name: 'General (no state limits)',
-    source: 'FHWA Travel Model Validation and Reasonableness Checking Manual; FDOT TDM Manual ch. 3. Most states publish no numeric limits, so zones are compared with each other.',
-    config: { maxPph: null, minRegionalPph: null, minHh: 10, outlierK: 3.5 },
-  },
-  {
-    id: 'ga',
-    name: 'Georgia DOT',
-    source: 'GDOT MPO travel demand model socio-economic data development guide: more than 7 persons per household needs an explanation.',
-    config: { maxPph: 7, minRegionalPph: null, minHh: 10, outlierK: 3.5 },
-  },
-  {
-    id: 'va',
-    name: 'Virginia (VDOT)',
-    source: 'VDOT Travel Demand Modeling Policies and Procedures, Figure 4.2: population per household above 1.75 for each jurisdiction.',
-    config: { maxPph: null, minRegionalPph: 1.75, minHh: 10, outlierK: 3.5 },
-  },
-]
-
-export const DEFAULT_CONFIG: CheckConfig = { profile: 'general', ...PROFILES[0].config }
-
-export function configFor(profile: string): CheckConfig {
-  const p = PROFILES.find((x) => x.id === profile) ?? PROFILES[0]
-  return { profile: p.id, ...p.config }
-}
+export const DEFAULT_CONFIG: CheckConfig = { maxPph: null, minHh: 10, outlierK: 3.5 }
 
 export type Kind = 'consistency' | 'screen'
 export type Severity = 'error' | 'warn' | 'info'
@@ -116,19 +75,19 @@ export interface CheckReport {
 const R = (id: string, kind: Kind, severity: Severity, label: string, help: string): Rule => ({ id, kind, severity, label, help })
 
 export const RULES = {
-  noData: R('noData', 'consistency', 'warn', 'Zones with no data', 'No population, households or housing units. Georgia and North Carolina both ask for these to be rechecked.'),
+  noData: R('noData', 'consistency', 'warn', 'Zones with no data', 'No population, households or housing units. A zone left empty by mistake is the most common input error.'),
   negative: R('negative', 'consistency', 'error', 'Negative counts', 'A count below zero. Differences of ACS estimates (such as group quarters) can go negative in small zones.'),
-  hhNoPeople: R('hhNoPeople', 'consistency', 'error', 'Households without people', 'A household is an occupied unit, so households need household population (Georgia 4.2, North Carolina step 6).'),
+  hhNoPeople: R('hhNoPeople', 'consistency', 'error', 'Households without people', 'A household is an occupied unit, so households need household population.'),
   peopleNoHh: R('peopleNoHh', 'consistency', 'error', 'People in households without households', 'Household population with zero households.'),
-  partsPop: R('partsPop', 'consistency', 'error', 'Population is not household population plus group quarters', 'Virginia checklist, jurisdiction and TAZ level, item 1.'),
+  partsPop: R('partsPop', 'consistency', 'error', 'Population is not household population plus group quarters', 'Total population should equal household population plus group quarters.'),
   hhOverDu: R('hhOverDu', 'consistency', 'error', 'More households than housing units', 'Occupied units cannot exceed units.'),
   pphBelowOne: R('pphBelowOne', 'consistency', 'error', 'Fewer than 1 person per household', 'Every household has at least one person.'),
-  pphMax: R('pphMax', 'screen', 'warn', 'Persons per household above the limit', 'Needs group housing or another explanation (Georgia 4.2). Group quarters population is not counted.'),
-  pphOutlier: R('pphOutlier', 'screen', 'warn', 'Unusual household size', 'Persons per household far from the other zones (FDOT: robust outlier screen).'),
+  pphMax: R('pphMax', 'screen', 'warn', 'Persons per household above the limit', 'Above the limit you set. Group quarters population is not counted.'),
+  pphOutlier: R('pphOutlier', 'screen', 'warn', 'Unusual household size', 'Persons per household far from the other zones (robust outlier screen).'),
   occOutlier: R('occOutlier', 'screen', 'warn', 'Unusual occupancy', 'Households per housing unit far from the other zones: very high vacancy, or units that are mostly seasonal or new.'),
-  popDensityOutlier: R('popDensityOutlier', 'screen', 'warn', 'Unusually dense: people per acre', 'Far above the other zones. Often group quarters, a zone drawn too small, or a block assigned to the wrong zone (FHWA: map densities in 4 or 5 classes).'),
+  popDensityOutlier: R('popDensityOutlier', 'screen', 'warn', 'Unusually dense: people per acre', 'Far above the other zones. Often group quarters, a zone drawn too small, or a block assigned to the wrong zone.'),
   hhDensityOutlier: R('hhDensityOutlier', 'screen', 'warn', 'Unusually dense: households per acre', 'Far above the other zones; likely multifamily or a boundary problem.'),
-  gqHeavy: R('gqHeavy', 'screen', 'info', 'Mostly group quarters', 'More than half the population lives in group quarters (dormitories, prisons, nursing homes). Georgia removes these people from the model population and keeps the staff as employment.'),
+  gqHeavy: R('gqHeavy', 'screen', 'info', 'Mostly group quarters', 'More than half the population lives in group quarters (dormitories, prisons, nursing homes). These residents often make few trips on the network, so a model may treat them differently.'),
 } satisfies Record<string, Rule>
 
 const num = (v: unknown): number => {
@@ -248,17 +207,12 @@ export function runChecks(rows: Row[], opts: { config?: CheckConfig; roles?: Par
     add(RULES.gqHeavy, z.filter((r) => ok(r.pop, r.gq) && r.pop >= 50 && r.gq / r.pop > 0.5).map((r) => ({ id: r.id, text: `${fmt((100 * r.gq) / r.pop, 0)}% in group quarters`, rank: r.gq / r.pop })))
   }
 
-  // Study-area rates: what FHWA calls the first aggregate check, to set against local history and control totals.
+  // Study-area rates, to set against local history and control totals.
   const region: RegionStat[] = []
   const sum = (c: keyof Roles) => z.reduce((s, r) => s + (Number.isFinite(r[c]) ? r[c] : 0), 0)
   if (have(roles.hh) && have(roles.hhpop) && sum('hh') > 0) {
     const pph = sum('hhpop') / sum('hh')
-    region.push({
-      label: 'Persons per household',
-      value: fmt(pph),
-      ok: cfg.minRegionalPph == null ? null : pph > cfg.minRegionalPph,
-      note: cfg.minRegionalPph == null ? undefined : `Virginia's checklist asks for more than ${cfg.minRegionalPph}`,
-    })
+    region.push({ label: 'Persons per household', value: fmt(pph), ok: null })
   }
   if (have(roles.hh) && have(roles.du) && sum('du') > 0) region.push({ label: 'Households per housing unit', value: fmt(sum('hh') / sum('du'), 3), ok: null })
   if (have(roles.pop) && have(roles.gq) && sum('pop') > 0) region.push({ label: 'Group quarters share of population', value: `${fmt((100 * sum('gq')) / sum('pop'), 1)}%`, ok: null })
@@ -268,19 +222,17 @@ export function runChecks(rows: Row[], opts: { config?: CheckConfig; roles?: Par
 
 /** Lines for methods.md. */
 export function checksMarkdown(rep: CheckReport): string[] {
-  const p = PROFILES.find((x) => x.id === rep.config.profile)
   const c = rep.config
   const lines = [
     '',
     '## Reasonableness checks',
     '',
-    `Profile: ${p ? p.name : 'Custom'}. ${p ? p.source : ''}`.trim(),
-    `Limits: ${[c.maxPph != null ? `more than ${c.maxPph} persons per household` : '', c.minRegionalPph != null ? `study area at or below ${c.minRegionalPph} persons per household` : '', `ratio screens skip zones with fewer than ${c.minHh} households or units`, `outliers are more than ${c.outlierK} robust standard deviations from the median of log(ratio)`].filter(Boolean).join('; ')}.`,
+    `Limits: ${[c.maxPph != null ? `more than ${c.maxPph} persons per household` : 'no fixed limit on household size', `ratio screens skip zones with fewer than ${c.minHh} households or units`, `outliers are more than ${c.outlierK} robust standard deviations from the median of log(ratio)`].join('; ')}. These are starting points, not a standard.`,
     '',
   ]
   if (!rep.findings.length) lines.push(`- No zone was flagged (${rep.zones.toLocaleString()} zones checked).`)
   for (const f of rep.findings) lines.push(`- ${f.rule.label}: ${f.ids.length.toLocaleString()} of ${rep.zones.toLocaleString()} zones.`)
   for (const s of rep.skipped) lines.push(`- Not checked: ${s.rule} (${s.why}).`)
-  for (const r of rep.region) lines.push(`- Study area: ${r.label} ${r.value}${r.ok === false ? ' (below the limit)' : ''}.`)
+  for (const r of rep.region) lines.push(`- Study area: ${r.label} ${r.value}.`)
   return lines
 }

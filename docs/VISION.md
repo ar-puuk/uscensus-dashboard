@@ -39,7 +39,7 @@ This section is the inventory the catalogue grows toward. "Have" means the app p
 
 The Georgia DOT guide for MPO socioeconomic data (undated in the copy read; it names 2020 as the base year and LODES7 as the example) is a good picture of what a small-MPO model needs. Its required TAZ table is: population, households, median income, total employment, retail, service, manufacturing and wholesale employment, K-12 enrollment, university/college enrollment, and acres. For employment it asks for four model categories built from NAICS sectors: **Agriculture, Mining & Construction** (11, 21, 23), **Manufacturing & Transportation, Communication, Utilities & Warehousing** (22, 31-33, 42, 48-49), **Retail** (44-45) and **Service** (51 to 81 and 92). Its recommended sources are the 2020 Census blocks for population and households, ACS block group data for income, LODES WAC plus state labour department and commercial records for jobs, BEA county employment as control totals, and school boards for enrollment.
 
-It also prescribes the checks a reviewer will run, which the app should run before the planner does:
+It also prescribes the checks a reviewer will run. The app does not adopt any agency's limits; it ships neutral starting checks and lets the planner write their own (see `PIPELINE.md`, steps 1 and 1b). The guide's checks, as an example of what reviewers look for:
 
 - Population per household, flagging TAZs above 7 persons per household unless group housing explains it, and drops of more than 0.5 persons per household over 20 years.
 - Group quarters (prisons, hospitals, nursing homes, dormitories) removed from the population the model uses, with their staff kept as employment.

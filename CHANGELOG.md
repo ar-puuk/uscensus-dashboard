@@ -8,10 +8,10 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
-- **Reasonableness checks on the Review step**: consistency rules (households without people, population not equal to
+- **Starting checks on the Review step**: consistency rules (households without people, population not equal to
   household plus group quarters, households above housing units, negative counts), robust outlier screens for household
-  size, occupancy and density, and study-area rates. A profile adds a state's published limit (Georgia, Virginia);
-  other states use the general profile because they publish none. Written into `methods.md`.
+  size, occupancy and density, and study-area rates. No agency's limits are built in; an optional household-size limit
+  is empty until set. Written into `methods.md`. A plan for checks users write themselves is in `docs/PIPELINE.md`.
 - **Beta gate in `docs/PIPELINE.md`**: the site stays unpublished until a stated checklist is met; the Pages deploy
   (step 0) moves to just before the LODES step and starts as a labelled, noindexed preview.
 - **Build plan in `docs/PIPELINE.md`**: twelve steps (0 to 11) from deploying the site to forecasting, each with files,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { configFor, DEFAULT_CONFIG, robustScores, runChecks, type Row } from './checks'
+import { DEFAULT_CONFIG, robustScores, runChecks, type Row } from './checks'
 
 /** 40 ordinary zones, so the robust screens have something to compare with. */
 function base(): Row[] {
@@ -45,19 +45,18 @@ describe('consistency checks', () => {
   })
 })
 
-describe('profiles and screens', () => {
-  it('applies the Georgia limit only to that profile, and only to zones with enough households', () => {
+describe('screens', () => {
+  it('applies a household-size limit only when the user sets one, and only to zones with enough households', () => {
     const rows = base()
     Object.assign(rows[10], { HH: 100, HHPOP: 900, TOTPOP: 900, GQPOP: 0, DU: 108 })
     Object.assign(rows[11], { HH: 3, HHPOP: 30, TOTPOP: 30, GQPOP: 0, DU: 4 })
     expect(ids(runChecks(rows, { config: DEFAULT_CONFIG }), 'pphMax')).toEqual([])
-    expect(ids(runChecks(rows, { config: configFor('ga') }), 'pphMax')).toEqual([11])
+    expect(ids(runChecks(rows, { config: { ...DEFAULT_CONFIG, maxPph: 7 } }), 'pphMax')).toEqual([11])
   })
-  it('flags the Virginia study-area limit', () => {
-    const rows = base().map((r) => ({ ...r, HHPOP: Number(r.HH) * 1.5, TOTPOP: Number(r.HH) * 1.5, GQPOP: 0 }))
-    const rep = runChecks(rows, { config: configFor('va') })
-    expect(rep.region.find((x) => x.label === 'Persons per household')?.ok).toBe(false)
-    expect(runChecks(base(), { config: configFor('va') }).region[0].ok).toBe(true)
+  it('reports study-area rates without judging them', () => {
+    const rep = runChecks(base())
+    expect(rep.region.map((r) => r.label)).toEqual(['Persons per household', 'Households per housing unit', 'Group quarters share of population'])
+    expect(rep.region.every((r) => r.ok === null)).toBe(true)
   })
   it('finds household-size and density outliers by robust score, not by a fixed number', () => {
     const rows = base()
@@ -97,9 +96,9 @@ describe('checksMarkdown', () => {
     const { checksMarkdown } = await import('./checks')
     const rows = base()
     Object.assign(rows[3], { HHPOP: 0, TOTPOP: 0, GQPOP: 0 })
-    const text = checksMarkdown(runChecks(rows, { config: configFor('ga') })).join('\n')
+    const text = checksMarkdown(runChecks(rows, { config: { ...DEFAULT_CONFIG, maxPph: 7 } })).join('\n')
     expect(text).toContain('## Reasonableness checks')
-    expect(text).toContain('Georgia DOT')
+    expect(text).toContain('not a standard')
     expect(text).toContain('more than 7 persons per household')
     expect(text).toContain('- Households without people: 1 of 40 zones.')
     expect(text).toMatch(/Study area: Persons per household/)

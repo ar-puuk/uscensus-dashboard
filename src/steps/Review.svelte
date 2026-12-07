@@ -5,7 +5,7 @@
   import MapLayers, { type Layer } from '../components/MapLayers.svelte'
   import { app, compactNum, fmtNum } from '../lib/state.svelte'
   import { query, type Row } from '../lib/db'
-  import { PROFILES, configFor, runChecks } from '../lib/checks'
+  import { runChecks } from '../lib/checks'
 
   // Map layers (block points are also how "Show on map" shows blocks outside the zones).
   let layer = $state<Layer>('zones')
@@ -400,18 +400,13 @@
         {#if checks}
           <section>
             <h3 class="eyebrow">Reasonableness · {checks.findings.filter((f) => f.rule.severity !== 'info').length} to look at</h3>
-            <label class="fine" for="chk-profile">Limits from</label>
-            <select id="chk-profile" class="select sm" value={app.checkCfg.profile} onchange={(e) => (app.checkCfg = e.currentTarget.value === 'custom' ? { ...app.checkCfg, profile: 'custom' } : configFor(e.currentTarget.value))}>
-              {#each PROFILES as p}<option value={p.id}>{p.name}</option>{/each}
-              {#if app.checkCfg.profile === 'custom'}<option value="custom">Custom</option>{/if}
-            </select>
-            <p class="fine">{PROFILES.find((p) => p.id === app.checkCfg.profile)?.source ?? 'Your own limits.'}</p>
+            <p class="fine">Starting points, not a standard. Change the limits, or write your own checks.</p>
             <div class="lim">
               <label>Persons per household above
-                <input class="input sm mono" type="number" min="1" step="0.5" placeholder="none" value={app.checkCfg.maxPph ?? ''} oninput={(e) => (app.checkCfg = { ...app.checkCfg, profile: 'custom', maxPph: e.currentTarget.value === '' ? null : +e.currentTarget.value })} />
+                <input class="input sm mono" type="number" min="1" step="0.5" placeholder="none" value={app.checkCfg.maxPph ?? ''} oninput={(e) => (app.checkCfg = { ...app.checkCfg, maxPph: e.currentTarget.value === '' ? null : +e.currentTarget.value })} />
               </label>
               <label>Outlier score above
-                <input class="input sm mono" type="number" min="2" step="0.5" value={app.checkCfg.outlierK} oninput={(e) => (app.checkCfg = { ...app.checkCfg, profile: 'custom', outlierK: Math.max(1, +e.currentTarget.value || 3.5) })} />
+                <input class="input sm mono" type="number" min="2" step="0.5" value={app.checkCfg.outlierK} oninput={(e) => (app.checkCfg = { ...app.checkCfg, outlierK: Math.max(1, +e.currentTarget.value || 3.5) })} />
               </label>
             </div>
             {#each checks.findings as f (f.rule.id)}
@@ -438,7 +433,7 @@
             {#if checks.region.length}
               <dl class="src">
                 {#each checks.region as g}
-                  <dt>{g.label}</dt><dd class="mono" class:warn={g.ok === false}>{g.value}{g.ok === false ? ` · ${g.note}` : ''}</dd>
+                  <dt>{g.label}</dt><dd class="mono">{g.value}</dd>
                 {/each}
               </dl>
               <p class="fine">Study-area rates: compare them with your last model's and with the ACS for your region.</p>
