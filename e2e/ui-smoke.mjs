@@ -57,7 +57,7 @@ await page.getByRole('heading', { name: 'Control totals' }).waitFor({ timeout: 2
 await page.getByRole('heading', { name: /^Impossible values/ }).waitFor({ timeout: 30000 })
 await page.getByRole('button', { name: 'Query', exact: true }).click()
 await page.getByLabel('Field', { exact: true }).selectOption('TOTPOP')
-await page.getByRole('button', { name: '÷ field' }).click()
+await page.getByRole('button', { name: 'Divide by another field' }).click()
 await page.getByLabel('Divided by').selectOption('ACRES')
 await page.getByLabel('Value', { exact: true }).fill('1')
 await page.getByRole('button', { name: 'Apply', exact: true }).click()
@@ -70,7 +70,7 @@ if (!/WHERE TOTPOP \/ NULLIF\(ACRES, 0\) > 1/.test(text)) throw new Error('SQL v
 await shot('6a-query-sql')
 // typing SQL the clauses understand updates them
 await page.getByLabel('Query', { exact: true }).fill('SELECT * FROM zone_fields WHERE TOTPOP > 5000')
-await page.getByRole('tab', { name: 'Clauses' }).click()
+await page.getByRole('tab', { name: 'Builder' }).click()
 await page.waitForFunction(() => [...document.querySelectorAll('input[aria-label="Value"]')].some((i) => i.value === '5000'))
 await page.getByRole('tab', { name: 'SQL' }).click()
 await page.getByLabel('Query', { exact: true }).fill('SELECT * FROM zone_fields WHERE TOTPOP /')
