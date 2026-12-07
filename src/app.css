@@ -337,10 +337,29 @@ button:disabled {
   flex: none;
   margin: 0;
 }
+/* One scrollbar for the whole app: thin, quiet, the same in every panel, list, menu and text box. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line5) transparent;
+}
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--line5);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+}
 .scroll {
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line4) transparent;
 }
 .num {
   font-family: var(--mono);

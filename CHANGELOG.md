@@ -8,6 +8,7 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
+- **One scrollbar style everywhere:** thin and quiet, in every panel, list, menu and text box, in both themes.
 - **SQL syntax colouring in the Query editor** (keywords, functions, numbers, strings, field names, in both themes),
   also on the one-line SQL preview under the builder. Status messages carry an icon.
 - **One dropdown for the whole app.** Every selection list now uses the same component, so the closed control, the open
