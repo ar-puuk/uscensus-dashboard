@@ -87,7 +87,7 @@ src/
   components/   map, top bar, workflow rail, command palette, memory meter, icons
   lib/          DuckDB setup, Census / TIGERweb / NCES clients, the run pipeline, export writers, app state
 e2e/            browser tests and fixtures
-docs/           PIPELINE.md: how a run works; DECISIONS.md: choices that are not obvious from the code
+docs/           PIPELINE.md: how a run works; DECISIONS.md: choices that are not obvious from the code; VISION.md: where the app is headed
 ```
 
 [`docs/PIPELINE.md`](docs/PIPELINE.md) walks through a run step by step, from the uploaded zones to the exported

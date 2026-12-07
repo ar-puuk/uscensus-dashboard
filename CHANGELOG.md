@@ -8,6 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/). No version has been 
 
 ### Added
 
+- **`docs/VISION.md`**: the target state for the app as a TAZ data desk for small MPOs, checked against ActivitySim,
+  PopulationSim, the LODES8 and Smart Location Database documents and a state DOT guide, with live CORS tests of each
+  source and a staged roadmap.
 - **Years and releases from the Census API's own catalog.** Target years run from 2010 to the latest ACS 5-year
   release with block groups. Which releases exist, and whether each ACS release reaches block groups, is read from
   `api.census.gov/data.json` and each release's `geography.json` (no key, refreshed daily).
